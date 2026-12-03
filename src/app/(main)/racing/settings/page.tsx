@@ -1,0 +1,37 @@
+"use client";
+
+import V38TuningPanel, { useV38Config } from "@/components/V38TuningPanel";
+import type { AdjustmentRecommendation } from "@/types/analysis";
+import { useEffect, useState } from "react";
+
+export default function RacingSettingsPage() {
+  const [config, setConfig] = useV38Config();
+  const [lastAdjustments, setLastAdjustments] = useState<AdjustmentRecommendation[]>([]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("hkjc_last_review_adjustments");
+      if (raw) setLastAdjustments(JSON.parse(raw));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  return (
+    <>
+      <div className="mb-6">
+        <h1 className="text-xl font-bold text-zinc-900 sm:text-2xl">V3.8 參數調整</h1>
+        <p className="mt-1 text-sm text-zinc-500">
+          拖動滑桿調整概率、加成與分級門檻。設定自動儲存，分析時即時套用。
+        </p>
+      </div>
+
+      <V38TuningPanel
+        variant="page"
+        config={config}
+        onChange={setConfig}
+        lastAdjustments={lastAdjustments}
+      />
+    </>
+  );
+}

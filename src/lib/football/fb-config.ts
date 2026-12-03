@@ -1,0 +1,155 @@
+export interface FbConfig {
+  /** 主客和：最低 EV（公平概率×賠率−1）才列入主推 */
+  hadMinEv: number;
+  hhaMinEv: number;
+  hilMinEv: number;
+  /** 最高可推薦賠率 */
+  maxOdds: number;
+  /** 1=優先市場隱含熱門，0=純看 EV */
+  preferMarketFavorite: number;
+  /** 即時刷新間隔（秒） */
+  liveRefreshSec: number;
+  /** 主客和：最低公平概率（過濾冷門長射） */
+  hadMinFairProb: number;
+  /** Poisson 波膽顯示場數 */
+  crsTopN: number;
+  /** 波膽模型概率門檻 */
+  crsMinModelProb: number;
+  crsMaxOdds: number;
+  poissonMaxGoals: number;
+}
+
+export const DEFAULT_FB_CONFIG: FbConfig = {
+  hadMinEv: -0.15,
+  hadMinFairProb: 0.28,
+  hhaMinEv: -0.15,
+  hilMinEv: -0.12,
+  maxOdds: 12,
+  preferMarketFavorite: 1,
+  liveRefreshSec: 15,
+  crsTopN: 5,
+  crsMinModelProb: 0.06,
+  crsMaxOdds: 80,
+  poissonMaxGoals: 6,
+};
+
+export const FB_CONFIG_STORAGE_KEY = "hkjc_fb_config";
+
+export function mergeFbConfig(partial?: Partial<FbConfig> | null): FbConfig {
+  if (!partial) return { ...DEFAULT_FB_CONFIG };
+  return { ...DEFAULT_FB_CONFIG, ...partial };
+}
+
+export function loadFbConfigFromStorage(): FbConfig {
+  if (typeof window === "undefined") return { ...DEFAULT_FB_CONFIG };
+  try {
+    const raw = localStorage.getItem(FB_CONFIG_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_FB_CONFIG };
+    return mergeFbConfig(JSON.parse(raw));
+  } catch {
+    return { ...DEFAULT_FB_CONFIG };
+  }
+}
+
+export function saveFbConfigToStorage(config: FbConfig): void {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(FB_CONFIG_STORAGE_KEY, JSON.stringify(config));
+}
+
+export const FB_PARAM_META: Array<{
+  key: keyof FbConfig;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  hint: string;
+}> = [
+  {
+    key: "hadMinEv",
+    label: "主客和最低 EV",
+    min: -0.1,
+    max: 0.15,
+    step: 0.01,
+    hint: "隱含概率去水後，EV=概率×賠率−1；達標才列入建議",
+  },
+  {
+    key: "hadMinFairProb",
+    label: "主客和最低公平概率",
+    min: 0.25,
+    max: 0.55,
+    step: 0.01,
+    hint: "過濾過分冷門的長射建議",
+  },
+  {
+    key: "hhaMinEv",
+    label: "讓球最低 EV",
+    min: -0.1,
+    max: 0.15,
+    step: 0.01,
+    hint: "主讓球盤（main line）",
+  },
+  {
+    key: "hilMinEv",
+    label: "大細最低 EV",
+    min: -0.1,
+    max: 0.15,
+    step: 0.01,
+    hint: "主線大細盤",
+  },
+  {
+    key: "maxOdds",
+    label: "最高推薦賠率",
+    min: 3,
+    max: 30,
+    step: 1,
+    hint: "超過此不主推（控風險）",
+  },
+  {
+    key: "preferMarketFavorite",
+    label: "偏好市場熱門",
+    min: 0,
+    max: 1,
+    step: 1,
+    hint: "1=同 EV 時優先隱含概率較高的一邊",
+  },
+  {
+    key: "liveRefreshSec",
+    label: "臨場刷新間隔",
+    min: 5,
+    max: 60,
+    step: 5,
+    hint: "分析頁自動更新賠率秒數",
+  },
+  {
+    key: "crsTopN",
+    label: "波膽推介數",
+    min: 3,
+    max: 10,
+    step: 1,
+    hint: "Poisson 模型取前 N 組波膽",
+  },
+  {
+    key: "crsMinModelProb",
+    label: "波膽最低模型概率",
+    min: 0.03,
+    max: 0.2,
+    step: 0.01,
+    hint: "低於此不列入波膽建議",
+  },
+  {
+    key: "crsMaxOdds",
+    label: "波膽最高賠率",
+    min: 10,
+    max: 200,
+    step: 5,
+    hint: "過長冷門波膽不推",
+  },
+  {
+    key: "poissonMaxGoals",
+    label: "Poisson 最大入球",
+    min: 4,
+    max: 8,
+    step: 1,
+    hint: "計算比分矩陣邊界",
+  },
+];
