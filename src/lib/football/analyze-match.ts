@@ -7,6 +7,7 @@ import { crsKey, extractCrsQuotes } from "./crs";
 import { extractTtgBreakdown } from "./ttg";
 import {
   estimateLambdas,
+  hadProbsFromLambdas,
   scoreProbabilityMatrix,
 } from "./poisson";
 import type {
@@ -208,6 +209,11 @@ export function analyzeFootballMatch(
         lambdaHome,
         lambdaAway,
         meanGoals: ttg.meanGoals,
+        modelHad: hadProbsFromLambdas(
+          lambdaHome,
+          lambdaAway,
+          cfg.poissonMaxGoals,
+        ),
         topScores,
       };
 
@@ -253,6 +259,7 @@ export function analyzeFootballMatch(
     matchId: match.id,
     row,
     analyzedAt: new Date().toISOString(),
+    fundamentals: null,
     had: hadBreakdown,
     hha: hhaBreakdown,
     hhaCondition: hhaLine?.condition ?? null,
@@ -260,6 +267,8 @@ export function analyzeFootballMatch(
     hilCondition: hilLine?.condition ?? null,
     ttg,
     poisson,
+    phaseC: null,
+    phaseD: null,
     crsPicks,
     picks: allPicks,
     primary,

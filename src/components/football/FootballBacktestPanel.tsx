@@ -105,6 +105,8 @@ export default function FootballBacktestPanel() {
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
         Supabase 未設定。請先設定資料庫並執行{" "}
         <code className="rounded bg-amber-100 px-1">008_football_schema.sql</code>
+        、
+        <code className="rounded bg-amber-100 px-1">009_football_odds_snapshots.sql</code>
       </div>
     );
   }

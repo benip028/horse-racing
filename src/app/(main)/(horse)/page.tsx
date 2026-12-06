@@ -93,6 +93,14 @@ export default async function RacingHomePage() {
               <code className="rounded bg-amber-100 px-1">
                 008_football_schema.sql
               </code>
+              、{" "}
+              <code className="rounded bg-amber-100 px-1">
+                009_football_odds_snapshots.sql
+              </code>
+              、{" "}
+              <code className="rounded bg-amber-100 px-1">
+                010_football_fundamentals.sql
+              </code>
             </li>
             <li>
               複製{" "}

@@ -1,6 +1,6 @@
 import RacingSubNav from "@/components/racing/RacingSubNav";
 
-export default function RacingLayout({
+export default function HorseModuleLayout({
   children,
 }: {
   children: React.ReactNode;

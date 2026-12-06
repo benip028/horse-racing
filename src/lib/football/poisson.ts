@@ -71,6 +71,33 @@ export function scoreProbabilityMatrix(
   return scores.sort((x, y) => y.prob - x.prob);
 }
 
+/** 由比分矩陣加總主客和概率（1X2） */
+export function hadProbsFromMatrix(matrix: ScoreProb[]): {
+  home: number;
+  draw: number;
+  away: number;
+} {
+  let home = 0;
+  let draw = 0;
+  let away = 0;
+  for (const s of matrix) {
+    if (s.home > s.away) home += s.prob;
+    else if (s.home < s.away) away += s.prob;
+    else draw += s.prob;
+  }
+  return { home, draw, away };
+}
+
+export function hadProbsFromLambdas(
+  lambdaHome: number,
+  lambdaAway: number,
+  maxGoals = 6,
+): { home: number; draw: number; away: number } {
+  return hadProbsFromMatrix(
+    scoreProbabilityMatrix(lambdaHome, lambdaAway, maxGoals),
+  );
+}
+
 export function otherScoresProb(
   matrix: ScoreProb[],
   maxGoals: number,

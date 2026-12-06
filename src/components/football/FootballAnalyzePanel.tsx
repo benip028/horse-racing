@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FootballAnalysisResult, FootballMatchRow } from "@/types/football";
+import FootballFundamentalsPanel from "@/components/football/FootballFundamentalsPanel";
+import FootballMarketPanel from "@/components/football/FootballMarketPanel";
+import FootballPhaseCPanel from "@/components/football/FootballPhaseCPanel";
+import FootballPhaseDPanel from "@/components/football/FootballPhaseDPanel";
 import { useFbConfig } from "./useFbConfig";
 
 const CONFIDENCE_LABEL = {
@@ -72,6 +76,7 @@ export default function FootballAnalyzePanel() {
   const [error, setError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [saveHint, setSaveHint] = useState<string | null>(null);
+  const [marketKey, setMarketKey] = useState(0);
   const matchIdRef = useRef(matchId);
   matchIdRef.current = matchId;
 
@@ -107,9 +112,15 @@ export default function FootballAnalyzePanel() {
         if (parsed.supabaseConfigured === false) {
           setSaveHint("Supabase 未設定，分析不會寫入資料庫（覆盤需先設定）");
         } else if (parsed.savedToDatabase) {
-          setSaveHint("已寫入 Supabase，可供賽後覆盤比對");
+          const snap = (parsed as { oddsSnapshotSaved?: boolean }).oddsSnapshotSaved;
+          setSaveHint(
+            snap
+              ? "已寫入分析與盤口快照（Phase A），可供覆盤與初臨對比"
+              : "已寫入分析；盤口快照失敗（請確認 migration 009）",
+          );
+          setMarketKey((k) => k + 1);
         } else {
-          setSaveHint("分析完成，但未寫入資料庫（請確認已執行 migration 008）");
+          setSaveHint("分析完成，但未寫入資料庫（請確認已執行 migration 008、009）");
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : "分析失敗");
@@ -210,6 +221,35 @@ export default function FootballAnalyzePanel() {
 
       {result && (
         <>
+          {result.fundamentals && (
+            <FootballFundamentalsPanel data={result.fundamentals} />
+          )}
+
+          {result.phaseC && (
+            <FootballPhaseCPanel
+              data={result.phaseC}
+              marketFair={
+                result.had
+                  ? {
+                      home:
+                        result.had.legs.find((l) => l.key === "home")
+                          ?.fairProb ?? 0,
+                      draw:
+                        result.had.legs.find((l) => l.key === "draw")
+                          ?.fairProb ?? 0,
+                      away:
+                        result.had.legs.find((l) => l.key === "away")
+                          ?.fairProb ?? 0,
+                    }
+                  : null
+              }
+            />
+          )}
+
+          {result.phaseD && <FootballPhaseDPanel data={result.phaseD} />}
+
+          <FootballMarketPanel key={`${matchId}-${marketKey}`} matchId={matchId} />
+
           <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-5">
             <p className="text-xs font-semibold uppercase text-emerald-800">
               分析摘要
@@ -234,7 +274,7 @@ export default function FootballAnalyzePanel() {
           {result.poisson && (
             <div className="rounded-xl border border-teal-200 bg-teal-50/80 p-4">
               <h3 className="text-sm font-semibold text-teal-900">
-                Poisson 模型（xG 簡化）
+                {result.phaseC ? "Dixon–Coles 波膽" : "Poisson 模型（xG 簡化）"}
               </h3>
               <p className="mt-1 text-xs text-teal-800">
                 λ主 {result.poisson.lambdaHome.toFixed(2)} · λ客{" "}
@@ -278,7 +318,33 @@ export default function FootballAnalyzePanel() {
               <summary className="cursor-pointer font-semibold text-zinc-800">
                 總入球 TTG 分布
               </summary>
-              <ul className="mt-2 space-y-1 text-xs text-zinc-600">
+              <div className="mt-3 rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-2 text-xs leading-relaxed text-zinc-600">
+                <p>
+                  <strong className="text-zinc-800">TTG</strong>{" "}
+                  為馬會足球盤「總入球」彩池（全場總入球數：0、1、2…7+
+                  等），賠率來自馬會 API，並非系統自製分布。
+                </p>
+                <p className="mt-1.5">
+                  下方「公平%」為除酖後隱含概率；系統再以此加權得出{" "}
+                  <strong className="text-zinc-800">總入球均值</strong>
+                  {result.poisson?.meanGoals != null && (
+                    <>
+                      （本場約{" "}
+                      <span className="tabular-nums font-medium text-zinc-800">
+                        {result.poisson.meanGoals.toFixed(2)}
+                      </span>
+                      ）
+                    </>
+                  )}
+                  ，供 Poisson／Dixon–Coles 估 λ 與波膽。與{" "}
+                  <strong className="text-zinc-800">HIL 大細</strong>{" "}
+                  不同：HIL 是買某一條盤口線的過／細，TTG 是買「剛好幾粒」。
+                </p>
+                <p className="mt-1.5 text-zinc-500">
+                  若馬會未開 TTG 盤，此區塊不會顯示，模型亦可能無法估算 λ。
+                </p>
+              </div>
+              <ul className="mt-3 space-y-1 text-xs text-zinc-600">
                 {result.ttg.legs.map((l) => (
                   <li key={l.key}>
                     {l.label}：{l.odds.toFixed(2)} · 公平{" "}

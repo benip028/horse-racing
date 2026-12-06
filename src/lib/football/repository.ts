@@ -1,7 +1,10 @@
 import { createServerClient } from "@/lib/supabase/server";
 import type { FbConfig } from "./fb-config";
+import { buildOddsSnapshotPayload } from "./odds-snapshot";
 import type {
   FootballAnalysisResult,
+  FootballMatchResultRow,
+  FootballOddsSnapshotPayload,
   FootballReviewResult,
 } from "@/types/football";
 
@@ -98,9 +101,17 @@ export async function listFootballReviewPayloads(limit = 200) {
   }));
 }
 
-export async function listFootballAnalysisPayloads(limit = 200) {
+export async function listFootballAnalysisPayloads(limit = 200): Promise<{
+  payloads: FootballAnalysisResult[];
+  meta: Array<{
+    match_id: string;
+    match_date: string | null;
+    home_team: string;
+    away_team: string;
+  }>;
+}> {
   const supabase = createServerClient();
-  if (!supabase) return [];
+  if (!supabase) return { payloads: [], meta: [] };
 
   const { data } = await supabase
     .from("football_analyses")
@@ -126,6 +137,105 @@ export async function countFootballAnalyses(): Promise<number> {
     .from("football_analyses")
     .select("id", { count: "exact", head: true });
   return count ?? 0;
+}
+
+export async function saveFootballOddsSnapshot(
+  result: FootballAnalysisResult,
+): Promise<boolean> {
+  const payload = buildOddsSnapshotPayload(result);
+  if (!payload) return false;
+
+  const supabase = createServerClient();
+  if (!supabase) return false;
+
+  const { count } = await supabase
+    .from("football_odds_snapshots")
+    .select("id", { count: "exact", head: true })
+    .eq("match_id", result.matchId);
+
+  const isOpening = (count ?? 0) === 0;
+
+  const { error } = await supabase.from("football_odds_snapshots").insert({
+    match_id: result.matchId,
+    match_date: result.row.matchDate || null,
+    home_team: result.row.homeTeam,
+    away_team: result.row.awayTeam,
+    tournament: result.row.tournament,
+    captured_at: payload.capturedAt,
+    is_opening: isOpening,
+    payload,
+  });
+
+  return !error;
+}
+
+export async function upsertFootballMatchResults(
+  rows: FootballMatchResultRow[],
+): Promise<number> {
+  const supabase = createServerClient();
+  if (!supabase || rows.length === 0) return 0;
+
+  const payload = rows.map((r) => ({
+    match_id: r.matchId,
+    match_date: r.matchDate,
+    tournament: r.tournament,
+    home_team: r.homeTeam,
+    away_team: r.awayTeam,
+    home_score: r.homeScore,
+    away_score: r.awayScore,
+    status: r.status,
+    updated_at: new Date().toISOString(),
+  }));
+
+  const { error } = await supabase
+    .from("football_match_results")
+    .upsert(payload, { onConflict: "match_id" });
+
+  return error ? 0 : rows.length;
+}
+
+export async function listFootballMatchResults(limit = 800) {
+  const supabase = createServerClient();
+  if (!supabase) return [];
+
+  const { data } = await supabase
+    .from("football_match_results")
+    .select(
+      "match_id, match_date, tournament, home_team, away_team, home_score, away_score, status",
+    )
+    .order("match_date", { ascending: false })
+    .limit(limit);
+
+  return (data ?? []).map(
+    (r): FootballMatchResultRow => ({
+      matchId: r.match_id as string,
+      matchDate: String(r.match_date).slice(0, 10),
+      tournament: (r.tournament as string) ?? "",
+      homeTeam: r.home_team as string,
+      awayTeam: r.away_team as string,
+      homeScore: r.home_score as number,
+      awayScore: r.away_score as number,
+      status: (r.status as string) ?? "",
+    }),
+  );
+}
+
+export async function listFootballOddsSnapshots(matchId: string, limit = 100) {
+  const supabase = createServerClient();
+  if (!supabase) return [];
+
+  const { data } = await supabase
+    .from("football_odds_snapshots")
+    .select("captured_at, payload, is_opening")
+    .eq("match_id", matchId)
+    .order("captured_at", { ascending: true })
+    .limit(limit);
+
+  return (data ?? []).map((row) => ({
+    captured_at: row.captured_at as string,
+    is_opening: row.is_opening as boolean,
+    payload: row.payload as FootballOddsSnapshotPayload,
+  }));
 }
 
 export async function listReviewableFootballMatches() {

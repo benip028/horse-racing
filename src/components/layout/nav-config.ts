@@ -1,6 +1,6 @@
 export const NAV_ITEMS = [
   {
-    href: "/racing",
+    href: "/",
     label: "賽馬分析",
     shortLabel: "賽馬",
     description: "HKJC 賽馬 · 同步與 V3.8",

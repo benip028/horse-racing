@@ -133,7 +133,7 @@ export const DEFAULT_V38_CONFIG: V38Config = {
   lateSteamVelocityWeight: 0.6,
   lateSteamClusterProbRank: 8,
   lateSteamClusterMinConfidence: 0.75,
-  lateSteamClusterAutoOverride: false,
+  lateSteamClusterAutoOverride: 0,
   preRaceRefreshSecNormal: 10,
   preRaceRefreshSecFinal: 5,
   preRaceRefreshSecUrgent: 3,

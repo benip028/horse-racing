@@ -73,11 +73,19 @@ export default function SyncPanel() {
   }
 
   async function refreshStats() {
-    const res = await fetch("/api/stats");
-    const data = await res.json();
-    setStats(data);
-    if (data.totalRaces >= BOOTSTRAP_MIN_RACES) {
-      markBootstrapDone();
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 30_000);
+    try {
+      const res = await fetch("/api/stats", { signal: controller.signal });
+      const data = await res.json();
+      setStats(data);
+      if (data.totalRaces >= BOOTSTRAP_MIN_RACES) {
+        markBootstrapDone();
+      }
+    } catch {
+      /* 頁面已有伺服器端統計；勿阻塞 UI */
+    } finally {
+      window.clearTimeout(timeout);
     }
   }
 

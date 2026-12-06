@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchHkjcFootballMatches } from "@/lib/football/hkjc-football";
+import { syncFootballResultsFromMatchRows } from "@/lib/football/sync-results";
+import { isSupabaseConfigured } from "@/lib/supabase/server";
 import type { FootballMatchesResponse } from "@/types/football";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 30;
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,6 +19,10 @@ export async function GET(request: NextRequest) {
       endDate,
       featuredOnly,
     });
+
+    if (isSupabaseConfigured() && searchParams.get("syncResults") !== "0") {
+      void syncFootballResultsFromMatchRows(matches).catch(() => undefined);
+    }
 
     const body: FootballMatchesResponse = {
       matches,

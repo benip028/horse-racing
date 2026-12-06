@@ -35,13 +35,19 @@ function NavIcon({ name, active }: { name: string; active: boolean }) {
 
 function navIconName(href: string) {
   if (href.startsWith("/football")) return "football";
-  if (href.startsWith("/racing")) return "racing";
   return "racing";
 }
 
+function isRacingModule(pathname: string) {
+  return pathname === "/" || pathname.startsWith("/racing/");
+}
+
 function isActive(pathname: string, href: string) {
-  if (href === "/racing") {
-    return pathname === "/racing" || pathname.startsWith("/racing/");
+  if (href === "/") {
+    return isRacingModule(pathname);
+  }
+  if (href === "/football") {
+    return pathname === "/football" || pathname.startsWith("/football/");
   }
   return pathname === href || pathname.startsWith(`${href}/`);
 }

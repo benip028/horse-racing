@@ -17,6 +17,12 @@ export interface FbConfig {
   crsMinModelProb: number;
   crsMaxOdds: number;
   poissonMaxGoals: number;
+  /** Dixon–Coles ρ（通常負值，拉高和局／低比分權重） */
+  dcRho: number;
+  /** 戰績 λ 最高混合權重（滿 5 場主場＋客場樣本時） */
+  formBlendMax: number;
+  /** 貝葉斯融合：市場 HAD 公平概率權重（其餘為 Dixon–Coles HAD） */
+  bayesianMarketWeight: number;
 }
 
 export const DEFAULT_FB_CONFIG: FbConfig = {
@@ -31,6 +37,9 @@ export const DEFAULT_FB_CONFIG: FbConfig = {
   crsMinModelProb: 0.06,
   crsMaxOdds: 80,
   poissonMaxGoals: 6,
+  dcRho: -0.13,
+  formBlendMax: 0.45,
+  bayesianMarketWeight: 0.52,
 };
 
 export const FB_CONFIG_STORAGE_KEY = "hkjc_fb_config";
@@ -151,5 +160,29 @@ export const FB_PARAM_META: Array<{
     max: 8,
     step: 1,
     hint: "計算比分矩陣邊界",
+  },
+  {
+    key: "dcRho",
+    label: "Dixon–Coles ρ",
+    min: -0.3,
+    max: 0,
+    step: 0.01,
+    hint: "Phase C 低比分相關修正；越負和局權重越高",
+  },
+  {
+    key: "formBlendMax",
+    label: "戰績 λ 混合上限",
+    min: 0,
+    max: 0.8,
+    step: 0.05,
+    hint: "近況入球率對 λ 的最大權重",
+  },
+  {
+    key: "bayesianMarketWeight",
+    label: "融合時市場權重",
+    min: 0.3,
+    max: 0.8,
+    step: 0.02,
+    hint: "融合 HAD：市場公平% vs Dixon–Coles 模型",
   },
 ];

@@ -14,8 +14,8 @@ export default function RegisterPwa() {
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
 
-    navigator.serviceWorker
-      .register("/sw.js", { scope: "/" })
+    void navigator.serviceWorker
+      .register("/sw.js", { scope: "/", updateViaCache: "none" })
       .catch((err) => console.warn("[PWA] SW register failed", err));
 
     const isStandalone =

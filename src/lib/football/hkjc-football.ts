@@ -91,18 +91,41 @@ export async function fetchHkjcFootballMatch(
   return api.getFootballMatchDetails(matchId, [...ANALYZE_ODDS_TYPES]);
 }
 
+const HKJC_FB_TIMEOUT_MS = 22_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label}（逾時 ${Math.round(ms / 1000)} 秒）`));
+    }, ms);
+    promise
+      .then((v) => {
+        clearTimeout(timer);
+        resolve(v);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
 export async function fetchHkjcFootballMatches(options?: {
   startDate?: string;
   endDate?: string;
   featuredOnly?: boolean;
 }): Promise<FootballMatchRow[]> {
   const api = new FootballAPI();
-  const matches = await api.getAllFootballMatches({
-    oddsTypes: [...LIST_ODDS_TYPES],
-    featuredMatchesOnly: options?.featuredOnly === true,
-    startDate: options?.startDate ?? null,
-    endDate: options?.endDate ?? null,
-  });
+  const matches = await withTimeout(
+    api.getAllFootballMatches({
+      oddsTypes: [...LIST_ODDS_TYPES],
+      featuredMatchesOnly: options?.featuredOnly === true,
+      startDate: options?.startDate ?? null,
+      endDate: options?.endDate ?? null,
+    }),
+    HKJC_FB_TIMEOUT_MS,
+    "馬會足球 API",
+  );
 
   return matches
     .map(mapFootballMatchToRow)

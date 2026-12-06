@@ -25,15 +25,25 @@ export default function FootballMatchesPanel() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 28_000);
     try {
-      const res = await fetch("/api/football/matches", { cache: "no-store" });
+      const res = await fetch("/api/football/matches", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       const data: FootballMatchesResponse & { error?: string } = await res.json();
       if (!res.ok) throw new Error(data.error ?? "載入失敗");
       setRows(data.matches ?? []);
       setFetchedAt(data.fetchedAt ?? null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "載入失敗");
+      if (err instanceof Error && err.name === "AbortError") {
+        setError("載入逾時（馬會回應較慢）。請稍後再按「重新整理」。");
+      } else {
+        setError(err instanceof Error ? err.message : "載入失敗");
+      }
     } finally {
+      window.clearTimeout(timeout);
       setLoading(false);
     }
   }, []);

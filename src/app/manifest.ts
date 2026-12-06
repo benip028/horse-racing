@@ -2,12 +2,12 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    id: "/racing",
+    id: "/",
     name: "HKJC 賽馬與足球分析",
     short_name: "HKJC 分析",
     description:
       "香港賽馬會賽馬 V3.8 分析、足球賠率與專業參考 — 可安裝至主畫面",
-    start_url: "/racing",
+    start_url: "/",
     scope: "/",
     display: "standalone",
     orientation: "portrait-primary",

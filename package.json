@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -p 3000",
+    "kill:ports": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/kill-dev-ports.ps1",
+    "check:ports": "node scripts/check-dev-ports.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
