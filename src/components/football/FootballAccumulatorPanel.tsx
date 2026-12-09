@@ -11,7 +11,8 @@ export default function FootballAccumulatorPanel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<FootballAccumulatorResult | null>(null);
-  const [minProb, setMinProb] = useState(0.34);
+  const [minProb, setMinProb] = useState(0.28);
+  const [minOdds, setMinOdds] = useState(1.5);
 
   async function runScan() {
     setLoading(true);
@@ -23,6 +24,7 @@ export default function FootballAccumulatorPanel() {
         body: JSON.stringify({
           fbConfig,
           accaMinFairProb: minProb,
+          accaMinOdds: minOdds,
         }),
       });
       const json = await res.json();
@@ -42,16 +44,29 @@ export default function FootballAccumulatorPanel() {
         <div>
           <p className="text-sm font-semibold text-amber-950">過關推薦（主客和）</p>
           <p className="mt-1 max-w-xl text-xs text-amber-900">
-            掃描所有未開賽場次，每場取<strong>公平概率最高</strong>的主客和選項，再組成
-            3～7 串 1。適合找「相對穩陣」的過關組合，非保證命中。
+            掃描未開賽場次；每場用與「執行分析」相同的主客和去水／EV 規則取一膽，且
+            <strong>單場賠率須達下限</strong>（預設 1.5，避免 1.0x 熱門串燒）。再組 3～7
+            串 1。
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col text-xs text-amber-900">
+            最低賠率
+            <input
+              type="number"
+              min={1.2}
+              max={8}
+              step={0.05}
+              value={minOdds}
+              onChange={(e) => setMinOdds(Number(e.target.value))}
+              className="mt-1 w-24 rounded-lg border border-amber-300 bg-white px-2 py-1.5 text-sm"
+            />
+          </label>
+          <label className="flex flex-col text-xs text-amber-900">
             最低公平%
             <input
               type="number"
-              min={0.25}
+              min={0.2}
               max={0.7}
               step={0.01}
               value={minProb}
@@ -77,7 +92,8 @@ export default function FootballAccumulatorPanel() {
       {data && (
         <div className="mt-4 space-y-4">
           <p className="text-xs text-amber-900">
-            可投注 {data.bettableCount} 場 · 達門檻 {data.qualifiedCount} 場 ·
+            可投注 {data.bettableCount} 場 · 達門檻 {data.qualifiedCount} 場（賠率≥
+            {data.accaMinOdds.toFixed(2)}）·
             更新{" "}
             {new Date(data.scannedAt).toLocaleString("zh-HK", {
               timeZone: "Asia/Hong_Kong",
@@ -138,6 +154,11 @@ export default function FootballAccumulatorPanel() {
                           公平 {(leg.fairProb * 100).toFixed(1)}% · EV{" "}
                           {(leg.ev * 100).toFixed(1)}%
                         </span>
+                        {leg.reason ? (
+                          <span className="mt-0.5 block text-[11px] text-zinc-500">
+                            {leg.reason}
+                          </span>
+                        ) : null}
                       </span>
                     </li>
                   ))}

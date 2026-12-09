@@ -27,22 +27,36 @@ function normalizeDate(raw: string): string {
   return raw.split("+")[0]?.slice(0, 10) ?? raw;
 }
 
+/** 香港時間、24 小時制（避免 00:00 變成「上午12:00」導致排序錯位） */
 function normalizeKickOff(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
   if (trimmed.includes("T")) {
     try {
-      return new Date(trimmed).toLocaleString("zh-HK", {
+      const d = new Date(trimmed);
+      const parts = new Intl.DateTimeFormat("zh-HK", {
         timeZone: "Asia/Hong_Kong",
         month: "2-digit",
         day: "2-digit",
         hour: "2-digit",
         minute: "2-digit",
-        hour12: true,
-      });
+        hour12: false,
+      }).formatToParts(d);
+      const pick = (type: Intl.DateTimeFormatPartTypes) =>
+        parts.find((p) => p.type === type)?.value ?? "";
+      return `${pick("month")}/${pick("day")} ${pick("hour")}:${pick("minute")}`;
     } catch {
       return trimmed;
     }
+  }
+  return trimmed;
+}
+
+function kickOffSortKey(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.includes("T")) {
+    const t = Date.parse(trimmed);
+    if (!Number.isNaN(t)) return String(t).padStart(15, "0");
   }
   return trimmed;
 }
@@ -135,11 +149,11 @@ export async function fetchHkjcFootballMatches(options?: {
 }): Promise<FootballMatchRow[]> {
   const matches = await fetchHkjcFootballMatchEntities(options);
 
-  return matches
-    .map(mapFootballMatchToRow)
+  return [...matches]
     .sort((a, b) => {
-      const da = `${a.matchDate}T${a.kickOffTime}`;
-      const db = `${b.matchDate}T${b.kickOffTime}`;
+      const da = `${a.matchDate}|${kickOffSortKey(a.kickOffTime)}`;
+      const db = `${b.matchDate}|${kickOffSortKey(b.kickOffTime)}`;
       return da.localeCompare(db);
-    });
+    })
+    .map(mapFootballMatchToRow);
 }

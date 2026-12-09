@@ -16,6 +16,8 @@ export async function POST(request: NextRequest) {
         typeof body.accaMinFairProb === "number"
           ? body.accaMinFairProb
           : undefined,
+      accaMinOdds:
+        typeof body.accaMinOdds === "number" ? body.accaMinOdds : undefined,
       minFold: typeof body.minFold === "number" ? body.minFold : 3,
       maxFold: typeof body.maxFold === "number" ? body.maxFold : 7,
     });

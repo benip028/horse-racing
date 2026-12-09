@@ -335,6 +335,7 @@ export interface FootballAccumulatorLeg {
   odds: number;
   fairProb: number;
   ev: number;
+  reason?: string;
 }
 
 export interface FootballAccumulatorSlip {
@@ -349,7 +350,9 @@ export interface FootballAccumulatorResult {
   scannedAt: string;
   bettableCount: number;
   qualifiedCount: number;
-  /** 依公平概率排序的單場推介（最多 7 場） */
+  accaMinOdds: number;
+  accaMinFairProb: number;
+  /** 依 EV／公平概率排序的單場推介（最多 7 場） */
   topLegs: FootballAccumulatorLeg[];
   slips: FootballAccumulatorSlip[];
   disclaimer: string;

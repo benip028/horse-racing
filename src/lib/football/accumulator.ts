@@ -1,5 +1,5 @@
 import type { FootballMatch } from "@gikndue/hkjc-api";
-import { analyzeFootballMatch } from "./analyze-match";
+import { analyzeFootballMatch, pickBestHadLeg } from "./analyze-match";
 import { mergeFbConfig, type FbConfig } from "./fb-config";
 import { mapFootballMatchToRow } from "./hkjc-football";
 import type { FootballMatchRow } from "@/types/football";
@@ -8,6 +8,8 @@ import type {
   FootballAccumulatorResult,
   FootballAccumulatorSlip,
 } from "@/types/football";
+
+export const DEFAULT_ACCA_MIN_ODDS = 1.5;
 
 const LIVE_STATUSES =
   /FIRSTHALF|SECONDHALF|HALFTIME|INPLAY|LIVE|PLAYING/i;
@@ -21,23 +23,24 @@ export function isFootballMatchBettable(row: FootballMatchRow): boolean {
   return true;
 }
 
-export function pickHadStrongestLeg(
+export function pickHadAccumulatorLeg(
   match: FootballMatch,
   cfg: FbConfig,
-  accaMinFairProb: number,
+  options: { accaMinFairProb: number; accaMinOdds: number },
 ): FootballAccumulatorLeg | null {
   const analysis = analyzeFootballMatch(match, cfg);
   const had = analysis.had;
-  if (!had || had.legs.length === 0) return null;
+  if (!had) return null;
 
-  const eligible = had.legs.filter(
-    (l) => l.odds <= cfg.maxOdds && l.fairProb >= accaMinFairProb,
-  );
-  if (eligible.length === 0) return null;
+  const pick = pickBestHadLeg(had, cfg, {
+    minOdds: options.accaMinOdds,
+    maxOdds: cfg.maxOdds,
+    minFairProb: options.accaMinFairProb,
+    minEv: cfg.hadMinEv,
+  });
+  if (!pick) return null;
 
-  const top = [...eligible].sort((a, b) => b.fairProb - a.fairProb)[0]!;
   const row = analysis.row;
-
   return {
     matchId: analysis.matchId,
     matchDate: row.matchDate,
@@ -46,11 +49,12 @@ export function pickHadStrongestLeg(
     homeTeam: row.homeTeam,
     awayTeam: row.awayTeam,
     market: "HAD",
-    selection: top.label,
-    selectionKey: top.key,
-    odds: top.odds,
-    fairProb: top.fairProb,
-    ev: top.ev,
+    selection: pick.selection,
+    selectionKey: pick.selectionKey,
+    odds: pick.odds,
+    fairProb: pick.fairProb,
+    ev: pick.ev,
+    reason: pick.reason,
   };
 }
 
@@ -69,17 +73,27 @@ function buildSlip(
   };
 }
 
+function rankLegsForAccumulator(legs: FootballAccumulatorLeg[]): FootballAccumulatorLeg[] {
+  return [...legs].sort((a, b) => {
+    const dev = b.ev - a.ev;
+    if (Math.abs(dev) > 0.008) return dev;
+    return b.fairProb - a.fairProb;
+  });
+}
+
 export function buildFootballAccumulatorResult(options: {
   matches: FootballMatch[];
   fbConfig?: Partial<FbConfig> | null;
   accaMinFairProb?: number;
+  accaMinOdds?: number;
   minFold?: number;
   maxFold?: number;
   topLegsLimit?: number;
 }): FootballAccumulatorResult {
   const cfg = mergeFbConfig(options.fbConfig);
+  const accaMinOdds = options.accaMinOdds ?? DEFAULT_ACCA_MIN_ODDS;
   const accaMinFairProb =
-    options.accaMinFairProb ?? Math.max(cfg.hadMinFairProb, 0.34);
+    options.accaMinFairProb ?? cfg.hadMinFairProb;
   const minFold = options.minFold ?? 3;
   const maxFold = options.maxFold ?? 7;
   const topLegsLimit = options.topLegsLimit ?? 7;
@@ -90,12 +104,15 @@ export function buildFootballAccumulatorResult(options: {
 
   const legs: FootballAccumulatorLeg[] = [];
   for (const match of bettable) {
-    const leg = pickHadStrongestLeg(match, cfg, accaMinFairProb);
+    const leg = pickHadAccumulatorLeg(match, cfg, {
+      accaMinFairProb,
+      accaMinOdds,
+    });
     if (leg) legs.push(leg);
   }
 
-  legs.sort((a, b) => b.fairProb - a.fairProb);
-  const topLegs = legs.slice(0, topLegsLimit);
+  const ranked = rankLegsForAccumulator(legs);
+  const topLegs = ranked.slice(0, topLegsLimit);
 
   const slips: FootballAccumulatorSlip[] = [];
   const maxLegs = Math.min(maxFold, topLegs.length);
@@ -107,9 +124,11 @@ export function buildFootballAccumulatorResult(options: {
     scannedAt: new Date().toISOString(),
     bettableCount: bettable.length,
     qualifiedCount: legs.length,
+    accaMinOdds,
+    accaMinFairProb,
     topLegs,
     slips,
     disclaimer:
-      "主客和過關：每場取去水後公平概率最高的一項；聯乘概率假設獨立，僅供參考。實際投注請留意馬會過關規則與投注上限。",
+      `主客和過關：每場經與單場分析相同的去水／EV 規則篩選，且單場賠率≥${accaMinOdds.toFixed(2)}（排除超低賠熱門膽）。聯乘概率假設獨立，僅供參考。`,
   };
 }

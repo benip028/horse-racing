@@ -39,17 +39,48 @@ function buildBreakdown(
   return { overround: devig.overround, legs };
 }
 
+export type HadLegPickBounds = {
+  minOdds?: number;
+  maxOdds?: number;
+  minFairProb?: number;
+  minEv?: number;
+};
+
+/** 與單場分析相同：去水、EV 門檻、再排序 */
+export function pickBestHadLeg(
+  breakdown: FootballMarketBreakdown,
+  cfg: FbConfig,
+  bounds: HadLegPickBounds = {},
+): FootballPick | null {
+  return pickBestLeg(
+    breakdown,
+    cfg,
+    bounds.minEv ?? cfg.hadMinEv,
+    "HAD",
+    "主客和",
+    bounds,
+  );
+}
+
 function pickBestLeg(
   breakdown: FootballMarketBreakdown,
   cfg: FbConfig,
   minEv: number,
   type: FootballPick["market"],
   extraLabel: string,
+  bounds: HadLegPickBounds = {},
 ): FootballPick | null {
+  const minOdds = bounds.minOdds ?? 1;
+  const maxOdds = bounds.maxOdds ?? cfg.maxOdds;
+  const minFairProb =
+    bounds.minFairProb ??
+    (type === "HAD" ? cfg.hadMinFairProb : 0);
+
   let eligible = breakdown.legs.filter(
     (l) =>
-      l.odds <= cfg.maxOdds &&
-      (type !== "HAD" || l.fairProb >= cfg.hadMinFairProb),
+      l.odds >= minOdds &&
+      l.odds <= maxOdds &&
+      (type !== "HAD" || l.fairProb >= minFairProb),
   );
   const withEv = eligible.filter((l) => l.ev >= minEv);
   if (withEv.length > 0) {
