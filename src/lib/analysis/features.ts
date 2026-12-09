@@ -317,10 +317,22 @@ export async function loadJockeyTrainerStats(
   return map;
 }
 
+function surfacesMatch(
+  raceSurface: string,
+  targetSurface: string,
+): boolean {
+  const r = raceSurface.toLowerCase();
+  const t = targetSurface.toLowerCase();
+  if (r === t) return true;
+  const awt = new Set(["all_weather", "dirt", "synthetic"]);
+  return awt.has(r) && awt.has(t);
+}
+
 export async function loadSameCourseForm(
   brandNos: string[],
   venue: string,
   distanceM: number,
+  surface: string = "turf",
 ): Promise<Map<string, number>> {
   const supabase = createServerClient();
   const map = new Map<string, number>();
@@ -340,7 +352,7 @@ export async function loadSameCourseForm(
   for (const horse of horses ?? []) {
     const { data: entries } = await supabase
       .from("race_entries")
-      .select("finish_placing, races!inner(venue, distance_m)")
+      .select("finish_placing, races!inner(venue, distance_m, surface)")
       .eq("horse_id", horse.id)
       .not("finish_placing", "is", null)
       .limit(20);
@@ -348,11 +360,12 @@ export async function loadSameCourseForm(
     const relevant = (entries ?? []).filter((e) => {
       const r = Array.isArray(e.races) ? e.races[0] : e.races;
       if (!r || typeof r !== "object") return false;
-      const race = r as { venue: string; distance_m: number };
+      const race = r as { venue: string; distance_m: number; surface: string };
       return (
         race.venue === venue &&
         race.distance_m >= distMin &&
-        race.distance_m <= distMax
+        race.distance_m <= distMax &&
+        surfacesMatch(race.surface ?? "unknown", surface)
       );
     });
 

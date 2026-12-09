@@ -1,6 +1,7 @@
 import * as cheerio from "cheerio";
 import type { RaceCardEntry, RaceCardRace } from "@/types/analysis";
 import { fetchHkjcHtml, type HkjcVenue } from "./parser";
+import type { MeetingVenueCode } from "./meeting-venue";
 import {
   fetchRacecardFromGraphql,
   fetchWinOddsFromGraphql,
@@ -30,7 +31,7 @@ export function buildRacecardUrl(params: {
 
 export function buildOddsUrl(params: {
   raceDate: string;
-  venue: HkjcVenue;
+  venue: MeetingVenueCode;
   raceNo: number;
 }): string {
   const url = new URL(ODDS_URL);
@@ -151,7 +152,7 @@ export function parseRacecardPage(
 }
 
 export async function fetchWinOddsMap(
-  params: { raceDate: string; venue: HkjcVenue; raceNo: number },
+  params: { raceDate: string; venue: MeetingVenueCode; raceNo: number },
 ): Promise<Map<number, number>> {
   try {
     const pmOdds = await fetchWinOddsFromPmPools(params);
@@ -168,8 +169,13 @@ export async function fetchWinOddsMap(
   }
 
   const odds = new Map<number, number>();
+  if (params.venue !== "ST" && params.venue !== "HV") {
+    return odds;
+  }
   try {
-    const html = await fetchHkjcHtml(buildOddsUrl(params));
+    const html = await fetchHkjcHtml(
+      buildOddsUrl({ ...params, venue: params.venue as HkjcVenue }),
+    );
     const $ = cheerio.load(html);
 
     $("table tr").each((_, row) => {

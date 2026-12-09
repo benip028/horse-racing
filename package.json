@@ -17,6 +17,8 @@
     "@supabase/supabase-js": "^2.110.0",
     "cheerio": "^1.2.0",
     "date-fns": "^4.4.0",
+    "hkjc-api": "^1.0.5",
+    "hkjc-api-alextsang1991": "github:alextsang1991-debug/hkjc-api",
     "next": "16.2.10",
     "react": "19.2.4",
     "react-dom": "19.2.4",

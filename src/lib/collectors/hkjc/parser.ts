@@ -45,9 +45,29 @@ export async function fetchHkjcHtml(url: string): Promise<string> {
   return response.text();
 }
 
-export function parseAvailableDates(html: string, daysBack = 7): string[] {
+function hkTodayDate(): Date {
+  const iso = new Date().toLocaleDateString("en-CA", {
+    timeZone: "Asia/Hong_Kong",
+  });
+  return parse(iso, "yyyy-MM-dd", new Date());
+}
+
+/**
+ * @param sinceDate ISO YYYY-MM-DD — 增量模式時納入馬會下拉內所有「晚於此日」的賽馬日（不受 daysBack 窗口截斷）
+ */
+export function parseAvailableDates(
+  html: string,
+  daysBack = 7,
+  sinceDate?: string | null,
+): string[] {
   const $ = cheerio.load(html);
-  const cutoff = subDays(new Date(), daysBack);
+  let cutoff = subDays(hkTodayDate(), daysBack);
+  if (sinceDate) {
+    const since = parse(sinceDate, "yyyy-MM-dd", new Date());
+    if (isValid(since)) {
+      cutoff = since;
+    }
+  }
   const dates: string[] = [];
 
   $("select option").each((_, el) => {

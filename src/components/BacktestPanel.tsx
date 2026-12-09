@@ -9,6 +9,11 @@ import {
   type AutoTuneChange,
 } from "@/lib/analysis/auto-tune";
 import {
+  applyV38Preset,
+  getV38PresetLabel,
+  type V38PresetId,
+} from "@/lib/analysis/v38-presets";
+import {
   loadV38ConfigFromStorage,
 } from "@/lib/analysis/v38-config";
 import { applyV38Config } from "@/lib/analysis/v38-tune-history";
@@ -31,6 +36,41 @@ export default function BacktestPanel() {
       .catch((e) => setError(e instanceof Error ? e.message : "載入失敗"))
       .finally(() => setLoading(false));
   }, []);
+
+  function handlePreset(id: V38PresetId) {
+    setTuning(true);
+    setTuneMessage(null);
+    try {
+      const current = loadV38ConfigFromStorage();
+      const { config, changes } = applyV38Preset(current, id);
+      const actionable = changes.filter(
+        (c) => Math.abs(c.after - c.before) >= 0.0001,
+      );
+      if (actionable.length === 0) {
+        setTuneMessage("此預設與目前參數相同，無需變更。");
+        return;
+      }
+      applyV38Config(config, {
+        source: "preset",
+        label: getV38PresetLabel(id),
+        previousConfig: current,
+        changes: actionable.map((c) => ({
+          key: c.key,
+          before: c.before,
+          after: c.after,
+          reason: c.reason,
+        })),
+      });
+      setLastChanges(actionable);
+      setTuneMessage(
+        `已套用「${getV38PresetLabel(id)}」共 ${actionable.length} 項；建議同步開啟臨場刷新。`,
+      );
+    } catch (e) {
+      setTuneMessage(e instanceof Error ? e.message : "套用預設失敗");
+    } finally {
+      setTuning(false);
+    }
+  }
 
   function handleAutoTune() {
     if (!data) return;
@@ -113,6 +153,22 @@ export default function BacktestPanel() {
           >
             {tuning ? "分析調整中..." : "依表現報告自動調參"}
           </button>
+          <button
+            type="button"
+            onClick={() => handlePreset("awt-meeting")}
+            disabled={tuning}
+            className="min-h-[44px] rounded-xl border border-sky-300 bg-sky-50 px-5 py-2.5 text-sm font-semibold text-sky-900 disabled:opacity-50"
+          >
+            套用 AWT 賽日建議
+          </button>
+          <button
+            type="button"
+            onClick={() => handlePreset("live-steam")}
+            disabled={tuning}
+            className="min-h-[44px] rounded-xl border border-orange-300 bg-orange-50 px-5 py-2.5 text-sm font-semibold text-orange-900 disabled:opacity-50"
+          >
+            臨場追熱預設
+          </button>
           <Link
             href="/racing/settings"
             className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-emerald-300 bg-white px-5 py-2.5 text-sm font-medium text-emerald-900"
@@ -122,7 +178,8 @@ export default function BacktestPanel() {
         </div>
         {!canAutoTune && (
           <p className="mt-2 text-xs text-amber-800">
-            需至少 5 場覆盤數據才會啟用自動調參（目前 {data.totalReviews} 場）。
+            依回測自動調參需至少 5 場覆盤（目前 {data.totalReviews} 場）；可先按「AWT
+            賽日建議」或累積覆盤後再跑自動調參。
           </p>
         )}
         {tuneMessage && (

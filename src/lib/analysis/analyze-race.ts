@@ -24,9 +24,18 @@ import {
 } from "./odds-service";
 import { buildComboProbabilities } from "./combo-probability";
 import { forecastPace, runV38Checks, scoreRace } from "./v38-scorer";
-import { buildQuartetCombos, buildWinPlaceStrategy } from "./win-place";
+import {
+  buildQuartetCombos,
+  buildQuartetDoubleBanker,
+  buildWinPlaceStrategy,
+} from "./win-place";
 import { buildTiercePicks, steamedHorseNos } from "./tierce";
 import { computeRaceContext } from "./race-context";
+import { resolveConfigForRace } from "./v38-surface-overlay";
+import {
+  mergeOverseasV38Config,
+  OVERSEAS_CALIBRATION_HINT,
+} from "./overseas-analyze";
 import {
   buildSteamClusterTiercePick,
   computeOddsVelocities,
@@ -35,6 +44,16 @@ import {
   steamClusterTrioPick,
 } from "./steam-cluster";
 import { getOddsSnapshotHistory } from "./odds-service";
+import {
+  assessFundDecoy,
+  buildTrueMoneyHint,
+  fundDecoyAlertText,
+  rankByQinHeat,
+  rankByWinOdds,
+} from "./fund-decoy";
+import { fetchQinInvolvementHeat } from "@/lib/collectors/hkjc/qin-pool";
+import { resolveMeetingVenueCode } from "./odds-service";
+import { mergeV38Config } from "./v38-config";
 import { createServerClient } from "@/lib/supabase/server";
 import { refreshUpcomingRaceFromRacecard } from "@/lib/racing/refresh-upcoming-race";
 
@@ -76,25 +95,36 @@ async function enrichHorses(
   raceId: string | null,
   venue: string,
   distanceM: number,
+  surface: string,
   horses: HorseScoreInput[],
   v38Config?: Partial<import("./v38-config").V38Config> | null,
+  options?: { overseas?: boolean },
 ): Promise<void> {
+  const overseas = options?.overseas === true;
   const [jtStats, sameCourse, oddsMove] = await Promise.all([
-    loadJockeyTrainerStats(
-      horses.map((h) => ({ jockey: h.jockey, trainer: h.trainer })),
-    ),
-    loadSameCourseForm(
-      horses.map((h) => h.brandNo).filter(Boolean),
-      venue,
-      distanceM,
-    ),
+    overseas
+      ? Promise.resolve(new Map())
+      : loadJockeyTrainerStats(
+          horses.map((h) => ({ jockey: h.jockey, trainer: h.trainer })),
+        ),
+    overseas
+      ? Promise.resolve(new Map<string, number>())
+      : loadSameCourseForm(
+          horses.map((h) => h.brandNo).filter(Boolean),
+          venue,
+          distanceM,
+          surface,
+        ),
     raceId ? loadOddsMovement(raceId, v38Config) : Promise.resolve(new Map()),
   ]);
 
   for (const h of horses) {
-    h.jockeyTrainerTop3Rate =
-      jtStats.get(`${h.jockey}::${h.trainer}`)?.top3Rate ?? null;
-    h.sameCourseTop3Rate = sameCourse.get(h.brandNo) ?? null;
+    h.jockeyTrainerTop3Rate = overseas
+      ? null
+      : (jtStats.get(`${h.jockey}::${h.trainer}`)?.top3Rate ?? null);
+    h.sameCourseTop3Rate = overseas
+      ? null
+      : (sameCourse.get(h.brandNo) ?? null);
     h.oddsMovementPct = oddsMove.get(h.horseNo) ?? null;
   }
 }
@@ -133,6 +163,133 @@ function finalizeAnalysis(
   return { ...withOdds, comboProbabilities, calibrationHint };
 }
 
+async function applyFundDecoyEnrichment(
+  raceId: string | null,
+  result: RaceAnalysisResult,
+  v38Config?: Partial<import("./v38-config").V38Config> | null,
+  prefetched?: {
+    velocities: Map<number, import("./steam-cluster").OddsVelocityItem>;
+    clusterHorseNos: number[];
+    clusterActive: boolean;
+  },
+): Promise<RaceAnalysisResult> {
+  const cfg = mergeV38Config(v38Config);
+  let velocities = prefetched?.velocities;
+  let clusterHorseNos = prefetched?.clusterHorseNos ?? [];
+  let clusterActive = prefetched?.clusterActive ?? false;
+
+  if (!velocities && raceId) {
+    const history = await getOddsSnapshotHistory(raceId, 40);
+    if (history.length >= 2) {
+      const names = new Map(
+        result.horseScores.map((s) => [s.horseNo, s.horseName]),
+      );
+      velocities = computeOddsVelocities(history, names, cfg);
+      const cluster = detectLateSteamCluster(
+        result.horseScores,
+        velocities,
+        cfg,
+      );
+      clusterHorseNos = cluster.clusterHorseNos;
+      clusterActive = cluster.active;
+    }
+  }
+
+  const rankOrder = [...result.horseScores].sort(
+    (a, b) => b.adjustedProbability - a.adjustedProbability,
+  );
+  const rankMap = new Map(
+    rankOrder.map((s, i) => [s.horseNo, i + 1]),
+  );
+  const velMap = velocities ?? new Map();
+
+  let qinHeat = new Map<number, number>();
+  if (raceId && !result.venue.includes("日本")) {
+    try {
+      qinHeat = await fetchQinInvolvementHeat({
+        raceDate: result.raceDate,
+        venue: resolveMeetingVenueCode({ venue: result.venue }),
+        raceNo: result.raceNo,
+      });
+    } catch {
+      qinHeat = new Map();
+    }
+  }
+  const winOddsRank = rankByWinOdds(rankOrder);
+  const qinHeatRank = rankByQinHeat(
+    qinHeat,
+    rankOrder.map((s) => s.horseNo),
+  );
+
+  const horseScores = rankOrder.map((s) => {
+    const fundDecoy = assessFundDecoy(s, {
+      probRank: rankMap.get(s.horseNo) ?? 99,
+      velocity: velMap.get(s.horseNo),
+      clusterActive,
+      clusterHorseNos,
+      tierceHeadNo: result.tiercePrimary.horses[0],
+      winOddsRank: winOddsRank.get(s.horseNo),
+      qinHeatRank: qinHeat.size ? qinHeatRank.get(s.horseNo) : undefined,
+      config: cfg,
+    });
+    let adjustedProbability = s.adjustedProbability;
+    if (fundDecoy.level === "high" && cfg.fundDecoyProbPenalty < 1) {
+      adjustedProbability *= cfg.fundDecoyProbPenalty;
+    }
+    return { ...s, fundDecoy, adjustedProbability };
+  });
+
+  horseScores.sort((a, b) => b.adjustedProbability - a.adjustedProbability);
+
+  let tiercePrimary = result.tiercePrimary;
+  let tierceBackup = result.tierceBackup;
+  let trioPick = result.trioPick;
+  let tierceModel = result.tierceModel;
+  const headHorse = horseScores.find(
+    (s) => s.horseNo === result.tiercePrimary.horses[0],
+  );
+  if (cfg.fundDecoyDemoteTierceHead >= 1 && headHorse?.fundDecoy?.level === "high") {
+    const steamed = steamedHorseNos(horseScores);
+    steamed.delete(headHorse.horseNo);
+    const picks = buildTiercePicks(horseScores, {
+      steamedHorses: steamed,
+      config: cfg,
+      upsetMultiplier: result.raceContext?.upsetMultiplier,
+      tierceUpsetWeight: result.raceContext?.tierceUpsetWeight,
+      isAwt: result.raceContext?.isAwt,
+    });
+    if (!tierceModel) tierceModel = result.tiercePrimary;
+    tiercePrimary = picks.primary;
+    tierceBackup = picks.backup;
+    trioPick = picks.trioPick;
+  }
+
+  const blockBanker = cfg.fundDecoyBlockQuartetBanker >= 1;
+  const quartetDoubleBanker = buildQuartetDoubleBanker(horseScores, {
+    tiercePrimary: tiercePrimary.horses,
+    tierceBackup: tierceBackup.horses,
+    avoidHighFundDecoyBanker: blockBanker,
+  });
+
+  const trueMoneyHint = buildTrueMoneyHint(
+    clusterHorseNos,
+    horseScores,
+    clusterActive,
+  );
+
+  return {
+    ...result,
+    horseScores,
+    tiercePrimary,
+    tierceBackup,
+    trioPick,
+    tierceModel,
+    quartetDoubleBanker,
+    fundDecoyHint: fundDecoyAlertText(horseScores),
+    trueMoneyHint,
+  };
+}
+
 async function applyLateSteamCluster(
   raceId: string,
   result: RaceAnalysisResult,
@@ -140,7 +297,9 @@ async function applyLateSteamCluster(
   options?: { lateOddsMode?: boolean },
 ): Promise<RaceAnalysisResult> {
   const history = await getOddsSnapshotHistory(raceId, 40);
-  if (history.length < 2) return result;
+  if (history.length < 2) {
+    return applyFundDecoyEnrichment(raceId, result, v38Config);
+  }
 
   const names = new Map(
     result.horseScores.map((s) => [s.horseNo, s.horseName]),
@@ -170,7 +329,12 @@ async function applyLateSteamCluster(
   };
 
   if (!cluster.active || !steamPick) {
-    return { ...result, lateSteamCluster };
+    const withCluster = { ...result, lateSteamCluster };
+    return applyFundDecoyEnrichment(raceId, withCluster, v38Config, {
+      velocities,
+      clusterHorseNos: cluster.clusterHorseNos,
+      clusterActive: cluster.active,
+    });
   }
 
   if (override) {
@@ -192,14 +356,23 @@ async function applyLateSteamCluster(
       ],
       winBanker: updated.winPlaceStrategy.win.horseNo,
     });
-    return updated;
+    return applyFundDecoyEnrichment(raceId, updated, v38Config, {
+      velocities,
+      clusterHorseNos: cluster.clusterHorseNos,
+      clusterActive: cluster.active,
+    });
   }
 
-  return {
+  const withSteam = {
     ...result,
     lateSteamCluster,
     tierceLateSteam: steamPick,
   };
+  return applyFundDecoyEnrichment(raceId, withSteam, v38Config, {
+    velocities,
+    clusterHorseNos: cluster.clusterHorseNos,
+    clusterActive: cluster.active,
+  });
 }
 
 function runScoringPipeline(
@@ -211,6 +384,8 @@ function runScoringPipeline(
   options: { lateOddsMode?: boolean } = {},
   extra?: Partial<RaceAnalysisResult>,
 ): RaceAnalysisResult {
+  const raceConfig = resolveConfigForRace(v38Config, input.surface);
+
   const raceContext = computeRaceContext(
     {
       raceClass: input.raceClass,
@@ -222,19 +397,20 @@ function runScoringPipeline(
       horses: input.horses,
     },
     jockeyStats,
-    v38Config,
+    raceConfig,
   );
 
-  const horseScores = scoreRace(input, jockeyStats, drawBias, v38Config, {
+  const horseScores = scoreRace(input, jockeyStats, drawBias, raceConfig, {
     lateOddsMode: options.lateOddsMode,
     raceContext,
   });
   const steamed = steamedHorseNos(horseScores);
   const { primary, backup, trioPick } = buildTiercePicks(horseScores, {
     steamedHorses: steamed,
-    config: v38Config,
+    config: raceConfig,
     upsetMultiplier: raceContext.upsetMultiplier,
     tierceUpsetWeight: raceContext.tierceUpsetWeight,
+    isAwt: raceContext.isAwt,
   });
 
   return finalizeAnalysis(
@@ -251,8 +427,12 @@ function runScoringPipeline(
       tierceBackup: backup,
       trioPick,
       quartetCombos: buildQuartetCombos(horseScores),
+      quartetDoubleBanker: buildQuartetDoubleBanker(horseScores, {
+        tiercePrimary: primary.horses,
+        tierceBackup: backup.horses,
+      }),
       winPlaceStrategy: buildWinPlaceStrategy(horseScores),
-      v38Checks: runV38Checks(horseScores, input.fieldSize, v38Config),
+      v38Checks: runV38Checks(horseScores, input.fieldSize, raceConfig),
       raceContext,
       ...extra,
     },
@@ -323,7 +503,14 @@ export async function analyzeRacecard(
   ]);
 
   const horses = racecardToHorses(card, odds, dbForm);
-  await enrichHorses(raceId ?? null, card.venue, card.distanceM, horses, v38Config);
+  await enrichHorses(
+    raceId ?? null,
+    card.venue,
+    card.distanceM,
+    card.surface,
+    horses,
+    v38Config,
+  );
 
   const sectionalTimes = (card as { sectionalTimes?: number[] }).sectionalTimes;
   const sectionalPaceHint = sectionalTimes
@@ -378,7 +565,27 @@ export async function analyzeFromDatabaseRace(
 
   if (!race) return null;
 
-  await refreshUpcomingRaceFromRacecard(raceId);
+  const isOverseas = race.market === "JP";
+  const effectiveV38 = isOverseas
+    ? mergeOverseasV38Config(v38ConfigPartial)
+    : v38ConfigPartial;
+
+  if (!isOverseas) {
+    await refreshUpcomingRaceFromRacecard(raceId);
+    const { data: refreshed } = await supabase
+      .from("races")
+      .select("distance_m, going, race_class, course, surface, status")
+      .eq("id", raceId)
+      .maybeSingle();
+    if (refreshed) {
+      if (refreshed.distance_m != null) race.distance_m = refreshed.distance_m;
+      if (refreshed.going != null) race.going = refreshed.going;
+      if (refreshed.race_class != null) race.race_class = refreshed.race_class;
+      if (refreshed.course != null) race.course = refreshed.course;
+      if (refreshed.surface != null) race.surface = refreshed.surface;
+      if (refreshed.status != null) race.status = refreshed.status;
+    }
+  }
 
   const { data: entries } = await supabase
     .from("race_entries")
@@ -439,7 +646,15 @@ export async function analyzeFromDatabaseRace(
 
   const jockeyStats = await loadJockeyStats(horses.map((h) => h.jockey));
   const drawBias = await loadDrawBias(race.venue, race.distance_m ?? 1200);
-  await enrichHorses(raceId, race.venue, race.distance_m ?? 1200, horses, v38Config);
+  await enrichHorses(
+    raceId,
+    race.venue,
+    race.distance_m ?? 1200,
+    race.surface,
+    horses,
+    mergeV38Config(effectiveV38),
+    { overseas: isOverseas },
+  );
 
   const sectionalRaw = race.sectional_times as number[] | null;
   const sectionalPaceHint = sectionalRaw
@@ -474,14 +689,26 @@ export async function analyzeFromDatabaseRace(
     jockeyStats,
     drawBias,
     resolved,
-    v38Config,
+    effectiveV38,
     { lateOddsMode: options?.lateOddsMode },
     { actualTierce: tierceDiv?.winning_combination ?? null },
   );
 
-  return applyLateSteamCluster(raceId, base, v38Config, {
-    lateOddsMode: options?.lateOddsMode,
-  });
+  let result = await applyLateSteamCluster(
+    raceId,
+    base,
+    resolveConfigForRace(mergeV38Config(effectiveV38), input.surface),
+    { lateOddsMode: options?.lateOddsMode },
+  );
+
+  if (isOverseas) {
+    result = {
+      ...result,
+      calibrationHint: OVERSEAS_CALIBRATION_HINT,
+    };
+  }
+
+  return result;
 }
 
 export async function getLatestAnalyses(limit = 10) {

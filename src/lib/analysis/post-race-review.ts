@@ -385,8 +385,11 @@ export async function reviewRace(raceId: string): Promise<PostRaceReviewResult |
     },
   ];
 
+  const rankedScores = [...(analysis?.horseScores ?? [])].sort(
+    (a, b) => (b.adjustedProbability ?? 0) - (a.adjustedProbability ?? 0),
+  );
   const scoreMap = new Map(
-    (analysis?.horseScores ?? []).map((h, i) => [
+    rankedScores.map((h, i) => [
       h.horseNo,
       { grade: h.grade, rank: i + 1 },
     ]),
@@ -416,9 +419,7 @@ export async function reviewRace(raceId: string): Promise<PostRaceReviewResult |
     };
   });
 
-  const predictedTop4 = (analysis?.horseScores ?? [])
-    .slice(0, 4)
-    .map((h) => h.horseNo);
+  const predictedTop4 = rankedScores.slice(0, 4).map((h) => h.horseNo);
   const top4Overlap = predictedTop4.filter((n) => actualTop4.includes(n)).length;
 
   let lateSteamClusterDetected = false;
@@ -445,6 +446,29 @@ export async function reviewRace(raceId: string): Promise<PostRaceReviewResult |
     }
   }
 
+  const fundDecoyHigh = (analysis?.horseScores ?? []).filter(
+    (h) => h.fundDecoy?.level === "high",
+  );
+  const fundDecoyHighTop4 = fundDecoyHigh.filter((h) =>
+    actualTop4.includes(h.horseNo),
+  ).length;
+  const clusterNos = analysis?.lateSteamCluster?.clusterHorseNos ?? [];
+  const fundDecoyClusterTop4 = clusterNos.filter((n) =>
+    actualTop4.includes(n),
+  ).length;
+
+  const fundDecoyReview = {
+    highHorses: fundDecoyHigh.map((h) => ({
+      horseNo: h.horseNo,
+      hitTop4: actualTop4.includes(h.horseNo),
+      level: h.fundDecoy!.level,
+    })),
+    clusterHorses: clusterNos.map((no) => ({
+      horseNo: no,
+      hitTop4: actualTop4.includes(no),
+    })),
+  };
+
   const accuracy = {
     top4Overlap,
     tierceHit: poolResults.find((p) => p.pool === "三重彩")?.hit ?? false,
@@ -454,6 +478,10 @@ export async function reviewRace(raceId: string): Promise<PostRaceReviewResult |
     scorePct: Math.round((top4Overlap / 4) * 100),
     lateSteamClusterDetected,
     lateSteamTierceHit,
+    fundDecoyHighFlagged: fundDecoyHigh.length,
+    fundDecoyHighTop4: fundDecoyHighTop4,
+    fundDecoyClusterTop4: fundDecoyClusterTop4,
+    fundDecoyClusterSize: clusterNos.length,
   };
 
   const adjustments = buildAdjustments(
@@ -463,6 +491,30 @@ export async function reviewRace(raceId: string): Promise<PostRaceReviewResult |
     poolResults,
     oddsDrift,
   );
+
+  if (
+    fundDecoyHigh.length > 0 &&
+    fundDecoyHighTop4 === 0 &&
+    actualTop4.length >= 4
+  ) {
+    adjustments.unshift({
+      area: "吸資偵測",
+      finding: `高吸資標記 #${fundDecoyHigh.map((h) => h.horseNo).join("、")} 均未入前四（實際 ${actualTop4.join("-")}）`,
+      suggestion:
+        "覆盤正確：四連環避開吸資膽有效。可維持 fundDecoyBlockQuartetBanker=1",
+      priority: "high",
+    });
+  } else if (
+    fundDecoyClusterTop4 > 0 &&
+    fundDecoyClusterTop4 >= Math.min(2, clusterNos.length)
+  ) {
+    adjustments.push({
+      area: "同步真錢",
+      finding: `被買集群 ${clusterNos.length} 匹中有 ${fundDecoyClusterTop4} 匹入前四`,
+      suggestion: "臨場集群與模型前排重合時，宜作四連環膽",
+      priority: "medium",
+    });
+  }
 
   if (lateSteamTierceHit && !accuracy.tierceHit) {
     adjustments.unshift({
@@ -501,6 +553,7 @@ export async function reviewRace(raceId: string): Promise<PostRaceReviewResult |
     adjustments,
     summary: "",
     oddsDrift,
+    fundDecoyReview,
   };
 
   result.summary = buildSummary(accuracy, adjustments);

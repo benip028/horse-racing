@@ -63,6 +63,8 @@ export interface V38Config {
   upsetClass5: number;
   /** 五班+泥地濕慢+新騎師 爆冷倍率 */
   upsetWetDirtNewJockey: number;
+  /** 泥地／AWT 且四班或以上 額外爆冷倍率 */
+  upsetAwtExtra: number;
   /** 高爆冷場次：防冷三重彩權重 0–1 */
   tierceUpsetWeight: number;
   /** 臨場模式：近況權重（覆蓋 formWeight） */
@@ -83,6 +85,18 @@ export interface V38Config {
   lateSteamClusterMinConfidence: number;
   /** 被買集群：達標時是否自動取代主推（0=否 1=是） */
   lateSteamClusterAutoOverride: number;
+  /** 吸資高風險：概率折讓乘數（1=不折讓） */
+  fundDecoyProbPenalty: number;
+  /** 四連環：高吸資風險馬不當膽（0=關 1=開） */
+  fundDecoyBlockQuartetBanker: number;
+  /** 吸資偵測：最後幾秒獨贏窗口（秒） */
+  fundDecoyFinalSecWindow: number;
+  /** 吸資偵測：最後窗口權重（加大可抓臨場回升） */
+  fundDecoyFinalMinuteWeight: number;
+  fundDecoyWatchScore: number;
+  fundDecoyHighScore: number;
+  /** 高吸資時是否重排三重彩（剔除單匹熱頭位） */
+  fundDecoyDemoteTierceHead: number;
   /** 即時刷新間隔（秒）— 一般 */
   preRaceRefreshSecNormal: number;
   /** 即時刷新間隔（秒）— 開跑前 5 分鐘 */
@@ -124,6 +138,7 @@ export const DEFAULT_V38_CONFIG: V38Config = {
   upsetClass2: 1.1,
   upsetClass5: 1.2,
   upsetWetDirtNewJockey: 1.25,
+  upsetAwtExtra: 1.1,
   tierceUpsetWeight: 0.45,
   lateOddsFormWeight: 0.42,
   lateSteamClusterMinHorses: 3,
@@ -134,6 +149,13 @@ export const DEFAULT_V38_CONFIG: V38Config = {
   lateSteamClusterProbRank: 8,
   lateSteamClusterMinConfidence: 0.75,
   lateSteamClusterAutoOverride: 0,
+  fundDecoyProbPenalty: 0.9,
+  fundDecoyBlockQuartetBanker: 1,
+  fundDecoyFinalSecWindow: 60,
+  fundDecoyFinalMinuteWeight: 1.25,
+  fundDecoyWatchScore: 25,
+  fundDecoyHighScore: 50,
+  fundDecoyDemoteTierceHead: 1,
   preRaceRefreshSecNormal: 10,
   preRaceRefreshSecFinal: 5,
   preRaceRefreshSecUrgent: 3,
@@ -460,6 +482,15 @@ export const V38_PARAM_META: Array<{
     hint: "五班+泥地/AWT+濕慢+新騎師組合",
   },
   {
+    key: "upsetAwtExtra",
+    label: "泥地 AWT 額外爆冷",
+    min: 1.0,
+    max: 1.25,
+    step: 0.01,
+    unit: "x",
+    hint: "全天候／泥地且第四班或以上，疊加爆冷係數",
+  },
+  {
     key: "tierceUpsetWeight",
     label: "防冷三重彩權重",
     min: 0,
@@ -548,6 +579,69 @@ export const V38_PARAM_META: Array<{
     step: 1,
     unit: "ratio",
     hint: "1=臨場達標時直接改主推；0=只顯示被買建議、保留模型主推",
+  },
+  {
+    key: "fundDecoyProbPenalty",
+    label: "吸資高風險概率折讓",
+    min: 0.75,
+    max: 1,
+    step: 0.01,
+    unit: "ratio",
+    hint: "標記高吸資馬後，概率乘以此值（1=不折讓）",
+  },
+  {
+    key: "fundDecoyBlockQuartetBanker",
+    label: "四連環避開吸資膽",
+    min: 0,
+    max: 1,
+    step: 1,
+    unit: "ratio",
+    hint: "1=高吸資馬不當四連環雙膽，原頭馬改入腳池",
+  },
+  {
+    key: "fundDecoyFinalSecWindow",
+    label: "吸資最後窗口（秒）",
+    min: 30,
+    max: 180,
+    step: 15,
+    unit: "x",
+    hint: "開跑前此秒數內獨贏變化，用於抓臨場回升假熱",
+  },
+  {
+    key: "fundDecoyFinalMinuteWeight",
+    label: "最後窗口權重",
+    min: 0.5,
+    max: 2,
+    step: 0.05,
+    unit: "ratio",
+    hint: "愈大愈重視開跑前最後一段賠率",
+  },
+  {
+    key: "fundDecoyWatchScore",
+    label: "吸資觀察門檻",
+    min: 10,
+    max: 40,
+    step: 1,
+    unit: "x",
+    hint: "分數達此為「中」",
+  },
+  {
+    key: "fundDecoyHighScore",
+    label: "吸資高風險門檻",
+    min: 35,
+    max: 80,
+    step: 1,
+    unit: "x",
+    hint: "分數達此為「高」",
+  },
+  {
+    key: "fundDecoyDemoteTierceHead",
+    label: "吸資降三重彩頭位",
+    min: 0,
+    max: 1,
+    step: 1,
+    unit: "ratio",
+    hint: "1=頭馬高吸資時重排主推（保留開跑前首推紀錄）",
   },
   {
     key: "preRaceRefreshSecNormal",

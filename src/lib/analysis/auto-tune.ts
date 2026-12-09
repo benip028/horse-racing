@@ -83,11 +83,32 @@ export function autoTuneFromBacktest(
     bump("drawBiasOuter", 0.03, "加強外檔偏差加成");
   }
 
-  // ── 三重彩命中率 ──
+  // ── 三重彩／單T／連贏命中率 ──
   if (report.tierceHitRate < 0.1 && report.totalReviews >= 5) {
     bump("paceSlowBack", 0.03, `三重彩命中率 ${(report.tierceHitRate * 100).toFixed(0)}% 偏低`);
     bump("sameCourseBoost", 0.02, "加強同程同場因子");
     bump("jockeyTrainerBoost", 0.02, "加強騎練組合因子");
+  }
+
+  if (report.trioHitRate < 0.18 && report.totalReviews >= 3) {
+    bump("tierceUpsetWeight", 0.05, `單T命中率 ${(report.trioHitRate * 100).toFixed(0)}% 偏低，加強防冷`);
+    bump("upsetClass5", 0.03, "五班爆冷權重");
+    bump("longshotMin", 0.01, "冷門保底");
+  }
+
+  if (report.quinellaHitRate < 0.15 && report.totalReviews >= 3) {
+    bump("longshotMin", 0.01, `連贏命中率 ${(report.quinellaHitRate * 100).toFixed(0)}% 偏低`);
+    bump("paceFastFront", 0.02, "前置次選連贏配腳");
+    bump("formWeight", -0.03, "略跟市場熱門配對");
+  }
+
+  if (
+    report.tierceHitRate < 0.08 &&
+    report.trioHitRate < 0.2 &&
+    report.totalReviews >= 3
+  ) {
+    bump("straightFrontBoost", 0.03, "三甲組合偏差大，直路／AW 前速加成");
+    bump("tierceUpsetWeight", 0.04, "再提高防冷權重");
   }
 
   // ── 獨贏 ROI ──

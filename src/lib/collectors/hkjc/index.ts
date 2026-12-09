@@ -8,6 +8,7 @@ import {
   type HkjcVenue,
 } from "./parser";
 import { fetchRaceUnified } from "./fetch-race";
+import { fetchRacecard } from "./racecard";
 import { fetchActiveMeetings, fetchGraphqlMeeting } from "./graphql";
 
 const VENUES: HkjcVenue[] = ["ST", "HV"];
@@ -43,8 +44,95 @@ export function getHkTodayIso(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Hong_Kong" });
 }
 
+/** 賽果頁或排位表任一有資料即視為該場地有賽事（臨場賽果頁可能仍空白） */
+async function venueHasMeeting(
+  hkjcDate: string,
+  venue: HkjcVenue,
+): Promise<boolean> {
+  try {
+    const url = buildHkjcUrl({ raceDate: hkjcDate, venue, raceNo: 1 });
+    const html = await fetchHkjcHtml(url);
+    if (hasRaceData(html)) return true;
+  } catch {
+    /* fallback racecard */
+  }
+  try {
+    const card = await fetchRacecard({
+      raceDate: hkjcDate,
+      venue,
+      raceNo: 1,
+    });
+    return (card?.entries.length ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** 馬會該曆日是否有本地賽事（ST 或 HV） */
+export async function hasLocalMeetingOnIsoDate(
+  isoDate: string,
+): Promise<boolean> {
+  const hkjcDate = isoDate.replace(/-/g, "/");
+  for (const venue of VENUES) {
+    if (await venueHasMeeting(hkjcDate, venue)) return true;
+  }
+  return false;
+}
+
 function getHkTodayHkjc(): string {
   return getHkTodayIso().replace(/-/g, "/");
+}
+
+const INCREMENTAL_PEEK_TTL_MS = 90_000;
+let incrementalPeekCache: {
+  since: string;
+  hkToday: string;
+  at: number;
+  hasNew: boolean;
+} | null = null;
+
+export function clearIncrementalPeekCache(): void {
+  incrementalPeekCache = null;
+}
+
+/** 馬會是否仍有晚於 sinceDate 的新賽馬日（僅查賽期，不抓排位；供首頁停用「增量」按鈕） */
+export async function hasIncrementalNewDays(
+  sinceDate: string,
+  daysBack = 60,
+): Promise<boolean> {
+  const hkToday = getHkTodayIso();
+  const now = Date.now();
+  if (
+    incrementalPeekCache &&
+    incrementalPeekCache.since === sinceDate &&
+    incrementalPeekCache.hkToday === hkToday &&
+    now - incrementalPeekCache.at < INCREMENTAL_PEEK_TTL_MS
+  ) {
+    return incrementalPeekCache.hasNew;
+  }
+
+  const seedUrl = buildHkjcUrl({
+    raceDate: "2025/01/01",
+    venue: "ST",
+    raceNo: 1,
+  });
+  const seedHtml = await fetchHkjcHtml(seedUrl);
+  let dates = parseAvailableDates(seedHtml, daysBack, sinceDate);
+
+  const hkTodayHkjc = getHkTodayHkjc();
+  if (!dates.includes(hkTodayHkjc)) {
+    dates.unshift(hkTodayHkjc);
+  }
+
+  dates = dates.filter((d) => hkjcDateToIso(d) > sinceDate);
+  let hasNew = dates.length > 0;
+
+  if (!hasNew && hkToday > sinceDate) {
+    hasNew = await hasLocalMeetingOnIsoDate(hkToday);
+  }
+
+  incrementalPeekCache = { since: sinceDate, hkToday, at: now, hasNew };
+  return hasNew;
 }
 
 async function discoverActiveVenues(
@@ -66,7 +154,7 @@ async function discoverActiveVenues(
 
   onProgress?.("正在取得可用賽馬日期...");
   const seedHtml = await fetchHkjcHtml(seedUrl);
-  let dates = parseAvailableDates(seedHtml, daysBack);
+  let dates = parseAvailableDates(seedHtml, daysBack, sinceDate);
 
   const hkTodayHkjc = getHkTodayHkjc();
   if (!dates.includes(hkTodayHkjc)) {
@@ -102,12 +190,9 @@ async function discoverActiveVenues(
 
   for (const date of dates) {
     for (const venue of VENUES) {
-      const url = buildHkjcUrl({ raceDate: date, venue, raceNo: 1 });
       await sleep(isFastScan ? 300 : 600);
-
       try {
-        const html = await fetchHkjcHtml(url);
-        if (hasRaceData(html)) {
+        if (await venueHasMeeting(date, venue)) {
           activeVenues.push({ date, venue });
           onProgress?.(`發現賽馬日: ${date} ${venue}`);
         }
@@ -126,12 +211,15 @@ async function discoverVenuesForDate(
 ): Promise<Array<{ date: string; venue: HkjcVenue }>> {
   try {
     const active = await fetchActiveMeetings();
-    const matches = active.filter((m) => m.date === isoDate);
+    const matches = active.filter(
+      (m) => m.date === isoDate && (m.venueCode === "ST" || m.venueCode === "HV"),
+    );
     if (matches.length > 0) {
       return matches.map((m) => {
         const hkjcDate = m.date.replace(/-/g, "/");
-        onProgress?.(`刷新賽馬日: ${hkjcDate} ${m.venueCode}`);
-        return { date: hkjcDate, venue: m.venueCode };
+        const venue = m.venueCode as HkjcVenue;
+        onProgress?.(`刷新賽馬日: ${hkjcDate} ${venue}`);
+        return { date: hkjcDate, venue };
       });
     }
   } catch {
@@ -144,9 +232,7 @@ async function discoverVenuesForDate(
   for (const venue of VENUES) {
     await sleep(300);
     try {
-      const url = buildHkjcUrl({ raceDate: hkjcDate, venue, raceNo: 1 });
-      const html = await fetchHkjcHtml(url);
-      if (hasRaceData(html)) {
+      if (await venueHasMeeting(hkjcDate, venue)) {
         found.push({ date: hkjcDate, venue });
         onProgress?.(`刷新賽馬日: ${hkjcDate} ${venue}`);
       }
@@ -214,6 +300,17 @@ export async function collectHkjcRaces(
         ) {
           activeVenues.push(v);
         }
+      }
+    }
+
+    if (activeVenues.length === 0 && sinceDate) {
+      const hkToday = getHkTodayIso();
+      if (hkToday > sinceDate) {
+        onProgress?.(
+          `增量未掃到新日，改直接檢查今日香港賽馬日 ${hkToday}…`,
+        );
+        const todayVenues = await discoverVenuesForDate(hkToday, onProgress);
+        activeVenues.push(...todayVenues);
       }
     }
   }

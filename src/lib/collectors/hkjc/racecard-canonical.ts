@@ -16,7 +16,7 @@ export function raceCardToCanonical(
         : "unknown";
 
   return {
-    market: "HK",
+    market: card.market ?? "HK",
     externalId: card.externalId,
     raceDate: card.raceDate,
     venue: card.venue,

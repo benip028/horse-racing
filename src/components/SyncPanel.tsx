@@ -8,6 +8,10 @@ interface SyncResponse {
   syncMode?: "bootstrap" | "incremental" | "refresh-latest";
   upToDate?: boolean;
   message?: string;
+  hkToday?: string;
+  latestSyncedRaceDate?: string | null;
+  todayHasLocalMeeting?: boolean;
+  calendarNote?: string;
   racesProcessed: number;
   entriesProcessed: number;
   savedToDatabase: number;
@@ -49,6 +53,19 @@ interface DashboardStats {
     started_at: string;
     completed_at: string | null;
   } | null;
+  hkToday?: string;
+  incrementalUpToDate?: boolean;
+  todayRaces?: Array<{
+    id: string;
+    market: string;
+    race_date: string;
+    venue: string;
+    race_no: number;
+    race_class: string | null;
+    distance_m: number | null;
+    going: string | null;
+  }>;
+  todayJpRaces?: DashboardStats["todayRaces"];
 }
 
 const BOOTSTRAP_DONE_KEY = "hkjc_bootstrap_done";
@@ -56,8 +73,18 @@ const BOOTSTRAP_MIN_RACES = 120;
 
 export default function SyncPanel() {
   const [loading, setLoading] = useState<
-    "bootstrap" | "incremental" | "refresh-latest" | "backfill-names" | null
+    | "bootstrap"
+    | "incremental"
+    | "refresh-latest"
+    | "backfill-names"
+    | "overseas-jp"
+    | null
   >(null);
+  const [overseasResult, setOverseasResult] = useState<{
+    message?: string;
+    racesProcessed?: number;
+    errors?: string[];
+  } | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const [result, setResult] = useState<SyncResponse | null>(null);
   const [backfillResult, setBackfillResult] = useState<BackfillResponse | null>(
@@ -122,6 +149,31 @@ export default function SyncPanel() {
     }
   }
 
+  async function handleOverseasJp() {
+    setLoading("overseas-jp");
+    setError(null);
+    setOverseasResult(null);
+    setProgress("正在同步馬會海外轉播（日本 S1）排位與賠率…");
+
+    try {
+      const res = await fetch("/api/sync/overseas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ venueCode: "S1", saveToDb: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "海外同步失敗");
+      setOverseasResult(data);
+      setProgress(null);
+      await refreshStats();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "海外同步失敗");
+      setProgress(null);
+    } finally {
+      setLoading(null);
+    }
+  }
+
   async function handleSync(mode: "bootstrap" | "incremental" | "refresh-latest") {
     setLoading(mode);
     setError(null);
@@ -143,7 +195,13 @@ export default function SyncPanel() {
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "提取失敗");
+      if (!res.ok) {
+        const hint =
+          data.needsBootstrap
+            ? "（請改按「初次匯入歷史」）"
+            : "";
+        throw new Error((data.error || "提取失敗") + hint);
+      }
 
       setResult(data);
       setProgress(null);
@@ -160,20 +218,35 @@ export default function SyncPanel() {
   const isBusy = loading !== null;
   const bootstrapLocked =
     bootstrapDone || (stats?.totalRaces ?? 0) >= BOOTSTRAP_MIN_RACES;
+  const canRunIncremental =
+    Boolean(stats?.latestRaceDate) && (stats?.totalRaces ?? 0) >= 50;
+  const incrementalUpToDate = stats?.incrementalUpToDate === true;
+  const incrementalLocked = canRunIncremental && incrementalUpToDate;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         <button
           onClick={() => handleSync("incremental")}
-          disabled={isBusy}
-          className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-4 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+          disabled={isBusy || !canRunIncremental || incrementalLocked}
+          title={
+            !canRunIncremental
+              ? stats?.latestRaceDate
+                ? "歷史賽事不足，請先匯入歷史"
+                : "資料庫尚無賽事，請先「初次匯入歷史」"
+              : incrementalLocked
+                ? "馬會賽期已對齊資料庫；臨場賠率請用「刷新本賽馬日排位」"
+                : undefined
+          }
+          className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-4 text-base font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:border disabled:border-zinc-200 disabled:bg-zinc-100 disabled:text-zinc-500 disabled:opacity-100"
         >
           {loading === "incremental" ? (
             <>
               <span className="inline-block h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
               更新中...
             </>
+          ) : incrementalLocked ? (
+            <>賽事已是最新 ✓</>
           ) : (
             <>更新最新賽事</>
           )}
@@ -222,6 +295,37 @@ export default function SyncPanel() {
         </button>
       </div>
 
+      <section className="rounded-xl border border-indigo-200 bg-indigo-50/80 p-4">
+        <h3 className="text-sm font-semibold text-indigo-950">海外轉播（日本）</h3>
+        <p className="mt-1 text-xs text-indigo-900">
+          與 bet.hkjc 同日 S1 日本冠軍盃等；Phase A 含排位、獨贏賠率，可至「專業分析」選日本場。
+        </p>
+        <button
+          type="button"
+          onClick={() => handleOverseasJp()}
+          disabled={isBusy}
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3.5 text-sm font-semibold text-white disabled:opacity-60"
+        >
+          {loading === "overseas-jp" ? (
+            <>
+              <span className="inline-block h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+              同步日本賽事中…
+            </>
+          ) : (
+            <>同步今日日本轉播（S1）</>
+          )}
+        </button>
+        {overseasResult?.message && (
+          <p className="mt-2 text-sm text-indigo-900">{overseasResult.message}</p>
+        )}
+        {(stats?.todayJpRaces?.length ?? 0) > 0 && (
+          <p className="mt-2 text-xs text-indigo-800">
+            今日已載入 {stats!.todayJpRaces!.length} 場日本賽（
+            {stats!.todayJpRaces![0]?.venue}）
+          </p>
+        )}
+      </section>
+
       <button
         onClick={() => handleBackfillNames()}
         disabled={isBusy || (stats?.totalRaces ?? 0) === 0}
@@ -238,7 +342,13 @@ export default function SyncPanel() {
         )}
       </button>
 
-      {bootstrapLocked && !isBusy && (
+      {incrementalLocked && !isBusy && (
+        <p className="text-sm text-zinc-500">
+          增量已對齊最近賽馬日，「更新最新賽事」已停用。臨場請用「刷新本賽馬日排位」更新賠率。
+        </p>
+      )}
+
+      {bootstrapLocked && !isBusy && !incrementalLocked && (
         <p className="text-sm text-zinc-500">
           歷史資料已建立，「初次匯入」已停用。日常請使用「更新最新賽事」。
         </p>
@@ -250,18 +360,32 @@ export default function SyncPanel() {
         </p>
       )}
 
+      {stats?.hkToday &&
+        stats.latestRaceDate &&
+        stats.latestRaceDate.slice(0, 10) < stats.hkToday &&
+        (stats.todayRaces?.length ?? 0) === 0 && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            馬會今日（{stats.hkToday}）有賽事，但資料庫仍停在{" "}
+            {stats.latestRaceDate.slice(0, 10)}。請按上方{" "}
+            <strong>「更新最新賽事」</strong>
+            （約 1–3 分鐘，請勿重複連按）；完成後分析頁才會出現跑馬地／沙田今日場次。
+          </div>
+        )}
+
       {stats?.latestRaceDate && (
         <p className="text-xs text-zinc-500">
           資料庫最新賽馬日：{stats.latestRaceDate}
           {(() => {
-            const hkToday = new Date().toLocaleDateString("en-CA", {
-              timeZone: "Asia/Hong_Kong",
-            });
+            const hkToday =
+              stats.hkToday ??
+              new Date().toLocaleDateString("en-CA", {
+                timeZone: "Asia/Hong_Kong",
+              });
             if (stats.latestRaceDate.slice(0, 10) < hkToday) {
-              return ` · 今日（${hkToday}）請按「更新最新賽事」補入`;
+              return ` · 香港今日 ${hkToday}：請按「更新最新賽事」補上最近賽馬日`;
             }
             if (stats.latestRaceDate.slice(0, 10) === hkToday) {
-              return ` · 已含今日，临場可再按「刷新本賽馬日排位」`;
+              return ` · 已含今日賽馬日；臨場賠率請再按「刷新本賽馬日排位」`;
             }
             return null;
           })()}
@@ -308,6 +432,11 @@ export default function SyncPanel() {
             {result.upToDate ? "已是最新" : "提取完成"}
           </p>
           {result.message && <p className="mt-1">{result.message}</p>}
+          {result.calendarNote && (
+            <p className="mt-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sky-950">
+              {result.calendarNote}
+            </p>
+          )}
           <ul className="mt-2 space-y-1">
             <li>
               模式：
@@ -349,37 +478,50 @@ export default function SyncPanel() {
         </p>
       )}
 
-      {stats?.recentRaces && stats.recentRaces.length > 0 && (
+      {stats && (
         <div>
-          <h3 className="mb-3 text-sm font-semibold text-zinc-700">最近賽事</h3>
-          <div className="overflow-x-auto rounded-lg border border-zinc-200">
-            <table className="min-w-full text-left text-sm">
-              <thead className="bg-zinc-50 text-xs uppercase text-zinc-500">
-                <tr>
-                  <th className="px-4 py-3">日期</th>
-                  <th className="px-4 py-3">馬場</th>
-                  <th className="px-4 py-3">場次</th>
-                  <th className="px-4 py-3">班次</th>
-                  <th className="px-4 py-3">距離</th>
-                  <th className="px-4 py-3">場地</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stats.recentRaces.map((race) => (
-                  <tr key={race.id} className="border-t border-zinc-100">
-                    <td className="px-4 py-3">{race.race_date}</td>
-                    <td className="px-4 py-3">{race.venue}</td>
-                    <td className="px-4 py-3">R{race.race_no}</td>
-                    <td className="px-4 py-3">{race.race_class ?? "-"}</td>
-                    <td className="px-4 py-3">
-                      {race.distance_m ? `${race.distance_m}m` : "-"}
-                    </td>
-                    <td className="px-4 py-3">{race.going ?? "-"}</td>
+          <h3 className="mb-1 text-sm font-semibold text-zinc-700">
+            今日賽事（香港 {stats.hkToday ?? "—"}）
+          </h3>
+          <p className="mb-3 text-xs text-zinc-500">
+            首頁僅顯示當日曆日賽事；歷史場次仍在資料庫，可於「專業分析」選擇。
+          </p>
+          {(stats.todayRaces?.length ?? 0) > 0 ? (
+            <div className="overflow-x-auto rounded-lg border border-zinc-200">
+              <table className="min-w-full text-left text-sm">
+                <thead className="bg-zinc-50 text-xs uppercase text-zinc-500">
+                  <tr>
+                    <th className="px-4 py-3">馬場</th>
+                    <th className="px-4 py-3">場次</th>
+                    <th className="px-4 py-3">班次</th>
+                    <th className="px-4 py-3">距離</th>
+                    <th className="px-4 py-3">場地</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {stats.todayRaces!.map((race) => (
+                    <tr key={race.id} className="border-t border-zinc-100">
+                      <td className="px-4 py-3">{race.venue}</td>
+                      <td className="px-4 py-3">R{race.race_no}</td>
+                      <td className="max-w-[10rem] truncate px-4 py-3" title={race.race_class ?? undefined}>
+                        {race.race_class ?? "-"}
+                      </td>
+                      <td className="px-4 py-3">
+                        {race.distance_m ? `${race.distance_m}m` : "-"}
+                      </td>
+                      <td className="max-w-[8rem] truncate px-4 py-3" title={race.going ?? undefined}>
+                        {race.going ?? "-"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
+              今日尚無寫入資料庫的賽事。若馬會今日有賽馬（如沙田），請按上方「更新最新賽事」。
+            </p>
+          )}
         </div>
       )}
     </div>

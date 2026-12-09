@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { runHkjcSync, type HkjcSyncMode } from "@/lib/collectors/hkjc";
+import {
+  clearIncrementalPeekCache,
+  getHkTodayIso,
+  hasLocalMeetingOnIsoDate,
+  runHkjcSync,
+  type HkjcSyncMode,
+} from "@/lib/collectors/hkjc";
 import {
   completeSyncLog,
   createSyncLog,
@@ -99,7 +105,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    clearIncrementalPeekCache();
+
     const { races, ...summary } = result;
+
+    const hkToday = getHkTodayIso();
+    const syncedRaceDates = [
+      ...new Set(
+        races.map((r) => r.raceDate).filter((d): d is string => Boolean(d)),
+      ),
+    ].sort();
+    const latestSynced =
+      syncedRaceDates.length > 0
+        ? syncedRaceDates[syncedRaceDates.length - 1]!
+        : null;
+    const todayHasLocalMeeting = await hasLocalMeetingOnIsoDate(hkToday);
+
+    let calendarNote: string | undefined;
+    if (todayHasLocalMeeting && latestSynced === hkToday) {
+      calendarNote = `已包含今日（${hkToday}）賽馬日；若剛開排，請用「刷新本賽馬日排位」更新賠率。`;
+    } else if (!todayHasLocalMeeting && latestSynced && latestSynced < hkToday) {
+      calendarNote = `香港今日（${hkToday}）馬會賽果／排位頁均無本地賽事；本次最近賽馬日為 ${latestSynced}。`;
+    } else if (!todayHasLocalMeeting && result.upToDate) {
+      calendarNote = `香港今日（${hkToday}）無本地賽馬，資料庫已對齊最近賽馬日。`;
+    }
 
     return NextResponse.json({
       ...summary,
@@ -107,6 +136,10 @@ export async function POST(request: NextRequest) {
       supabaseConfigured: isSupabaseConfigured(),
       sampleRace: races[0] ?? null,
       dryRun,
+      hkToday,
+      latestSyncedRaceDate: latestSynced,
+      todayHasLocalMeeting,
+      calendarNote,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";

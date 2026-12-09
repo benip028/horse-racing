@@ -12,6 +12,8 @@ export interface OddsVelocityItem {
   horseName: string;
   shortDropPct: number;
   windowDropPct: number;
+  /** 開跑前最後 N 秒（fundDecoyFinalSecWindow）獨贏變化率 */
+  finalMinuteDropPct: number;
   velocityScore: number;
   currentOdds: number | null;
   steamed: boolean;
@@ -64,12 +66,19 @@ export function computeOddsVelocities(
     history,
     cfg.lateSteamClusterWindowMin * 60 * 1000,
   );
+  const finalSnaps = snapshotNearOffset(
+    history,
+    cfg.fundDecoyFinalSecWindow * 1000,
+  );
 
   const shortMap = new Map(
     (shortSnaps ?? []).map((s) => [s.horseNo, s.winOdds]),
   );
   const windowMap = new Map(
     (windowSnaps ?? []).map((s) => [s.horseNo, s.winOdds]),
+  );
+  const finalMap = new Map(
+    (finalSnaps ?? []).map((s) => [s.horseNo, s.winOdds]),
   );
   const latestMap = new Map(latest.map((s) => [s.horseNo, s.winOdds]));
 
@@ -79,18 +88,25 @@ export function computeOddsVelocities(
 
     let shortDrop = 0;
     let windowDrop = 0;
+    let finalMinuteDrop = 0;
     const shortBefore = shortMap.get(horseNo);
     const windowBefore = windowMap.get(horseNo);
+    const finalBefore = finalMap.get(horseNo);
     if (shortBefore && shortBefore > 0) {
       shortDrop = (now - shortBefore) / shortBefore;
     }
     if (windowBefore && windowBefore > 0) {
       windowDrop = (now - windowBefore) / windowBefore;
     }
+    if (finalBefore && finalBefore > 0) {
+      finalMinuteDrop = (now - finalBefore) / finalBefore;
+    }
 
+    const wFinal = cfg.fundDecoyFinalMinuteWeight;
     const velocityScore =
       cfg.lateSteamVelocityWeight * shortDrop +
-      (1 - cfg.lateSteamVelocityWeight) * windowDrop;
+      (1 - cfg.lateSteamVelocityWeight) * windowDrop +
+      wFinal * 0.35 * finalMinuteDrop;
 
     const steamed =
       velocityScore <= -cfg.lateSteamClusterDropPct ||
@@ -101,6 +117,7 @@ export function computeOddsVelocities(
       horseName: horseNames.get(horseNo) ?? `#${horseNo}`,
       shortDropPct: shortDrop,
       windowDropPct: windowDrop,
+      finalMinuteDropPct: finalMinuteDrop,
       velocityScore,
       currentOdds: now,
       steamed,

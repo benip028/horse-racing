@@ -1,5 +1,6 @@
 import type { RaceCardEntry, RaceCardRace } from "@/types/analysis";
 import type { HkjcVenue } from "./parser";
+import type { MeetingVenueCode } from "./meeting-venue";
 import {
   activeRunners,
   fetchGraphqlRace,
@@ -41,6 +42,7 @@ function graphqlRaceToCard(
 
   return {
     market: "HK",
+    venueCode,
     externalId: `HK_${isoDate}_${venueCode}_${race.no}`,
     raceDate: isoDate,
     venue: venueCodeToName(venueCode),
@@ -116,7 +118,7 @@ query racing($date: String, $venueCode: String, $oddsTypes: [OddsType], $raceNo:
 
 /** 即時獨贏賠率（pmPools WIN）；賽前 runner.winOdds 常為空，以此為準 */
 export async function fetchWinOddsFromPmPools(
-  params: { raceDate: string; venue: HkjcVenue; raceNo: number },
+  params: { raceDate: string; venue: MeetingVenueCode; raceNo: number },
 ): Promise<Map<number, number>> {
   const isoDate = params.raceDate.replace(/\//g, "-");
   const response = await fetch("https://info.cld.hkjc.com/graphql/base/", {
@@ -124,6 +126,8 @@ export async function fetchWinOddsFromPmPools(
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
+      Origin: "https://racing.hkjc.com",
+      Referer: "https://racing.hkjc.com/",
     },
     body: JSON.stringify({
       query: HORSE_ODDS_QUERY,
@@ -169,7 +173,7 @@ export async function fetchWinOddsFromPmPools(
 }
 
 export async function fetchWinOddsFromGraphql(
-  params: { raceDate: string; venue: HkjcVenue; raceNo: number },
+  params: { raceDate: string; venue: MeetingVenueCode; raceNo: number },
 ): Promise<Map<number, number>> {
   const isoDate = params.raceDate.replace(/\//g, "-");
   const result = await fetchGraphqlRace(isoDate, params.venue, params.raceNo);

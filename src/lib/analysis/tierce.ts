@@ -19,11 +19,13 @@ function tierceSortScore(
   steamed: Set<number>,
   priority: number,
   upsetBoost: number,
+  isAwt: boolean,
 ): number {
   let score = s.adjustedProbability;
   if (steamed.has(s.horseNo)) score += priority * 0.12;
-  if (upsetBoost > 0 && (s.winOdds ?? 0) >= 12) {
-    score += upsetBoost * 0.08;
+  const upsetOddsMin = isAwt ? 8 : 12;
+  if (upsetBoost > 0 && (s.winOdds ?? 0) >= upsetOddsMin) {
+    score += upsetBoost * (isAwt ? 0.1 : 0.08);
   }
   return score;
 }
@@ -33,6 +35,7 @@ export interface TierceBuildOptions {
   config?: Partial<V38Config> | null;
   upsetMultiplier?: number;
   tierceUpsetWeight?: number;
+  isAwt?: boolean;
 }
 
 export function buildTiercePicks(
@@ -48,12 +51,19 @@ export function buildTiercePicks(
   const priority = cfg.tierceSteamPriority;
   const upsetMult = options?.upsetMultiplier ?? 1;
   const upsetBoost = options?.tierceUpsetWeight ?? 0;
-  const longOddsMin = upsetMult >= 1.2 ? 12 : 15;
+  const isAwt = options?.isAwt === true;
+  const longOddsMin = isAwt
+    ? upsetMult >= 1.12
+      ? 8
+      : 10
+    : upsetMult >= 1.2
+      ? 12
+      : 15;
 
   const sorted = [...scores].sort(
     (a, b) =>
-      tierceSortScore(b, steamed, priority, upsetBoost) -
-      tierceSortScore(a, steamed, priority, upsetBoost),
+      tierceSortScore(b, steamed, priority, upsetBoost, isAwt) -
+      tierceSortScore(a, steamed, priority, upsetBoost, isAwt),
   );
 
   const usedPrimary = new Set<number>();

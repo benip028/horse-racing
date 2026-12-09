@@ -11,29 +11,30 @@ export async function refreshUpcomingRaceFromRacecard(
 
   const { data: race } = await supabase
     .from("races")
-    .select("id, race_date, venue, race_no, status")
+    .select("id, race_date, venue, race_no, status, distance_m")
     .eq("id", raceId)
     .single();
 
   if (!race) return null;
 
-  if (race.status === "completed") {
-    const { count } = await supabase
-      .from("race_entries")
-      .select("id", { count: "exact", head: true })
-      .eq("race_id", raceId);
-    return count ?? 0;
-  }
-
   const { data: entries } = await supabase
     .from("race_entries")
-    .select("finish_placing")
+    .select("finish_placing, draw")
     .eq("race_id", raceId);
 
-  const hasResults = entries?.some(
+  const entryList = entries ?? [];
+  const needsRacecardRepair =
+    entryList.length > 0 &&
+    entryList.every((e) => !e.draw || e.draw === 0);
+
+  if (race.status === "completed" && !needsRacecardRepair) {
+    return entryList.length;
+  }
+
+  const hasResults = entryList.some(
     (e) => e.finish_placing != null && e.finish_placing > 0,
   );
-  if (hasResults) return entries?.length ?? 0;
+  if (hasResults && !needsRacecardRepair) return entryList.length;
 
   const hkjcDate = race.race_date.replace(/-/g, "/");
   const venue = venueNameToCode(race.venue);

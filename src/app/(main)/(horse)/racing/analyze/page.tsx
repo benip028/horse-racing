@@ -6,7 +6,7 @@ export default function RacingAnalyzePage() {
       <div className="mb-6">
         <h1 className="text-xl font-bold text-zinc-900 sm:text-2xl">V3.8 專業分析</h1>
         <p className="mt-1 text-sm text-zinc-500">
-          選擇已收錄賽事，推算三重彩、四連環、獨贏、位置、連贏、位置Q；未完賽可開啟即時追蹤
+          賽前：全面分析 → 四連環雙膽。賽後：更新賽果 → 覆盤本場 → 參數調整（快捷套用）。次要玩法已收合在「進階」。
         </p>
       </div>
 

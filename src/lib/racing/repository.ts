@@ -285,23 +285,76 @@ export async function getCompletedRaces(limit = 30) {
   return races;
 }
 
+function hkTodayIso(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Hong_Kong" });
+}
+
+type AnalyzeRaceRow = {
+  id: string;
+  market?: string;
+  race_date: string;
+  venue: string;
+  race_no: number;
+  race_class: string | null;
+  distance_m: number | null;
+  going: string | null;
+  status?: string | null;
+  surface?: string | null;
+};
+
+/** 香港今日場次 + 日本（今日或未決賽），以 id 去重 */
+function mergeAnalyzeRaceList(
+  hkToday: AnalyzeRaceRow[],
+  jpToday: AnalyzeRaceRow[],
+  jpUpcoming: AnalyzeRaceRow[],
+): AnalyzeRaceRow[] {
+  const seen = new Set<string>();
+  const out: AnalyzeRaceRow[] = [];
+  const push = (r: AnalyzeRaceRow) => {
+    if (seen.has(r.id)) return;
+    seen.add(r.id);
+    out.push(r);
+  };
+  for (const r of hkToday) push(r);
+  for (const r of jpToday) push(r);
+  for (const r of jpUpcoming) push(r);
+  return out;
+}
+
 export async function getDashboardStats() {
   const supabase = createServerClient();
+  const hkToday = hkTodayIso();
+
   if (!supabase) {
     return {
       configured: false,
       totalRaces: 0,
       totalEntries: 0,
       latestRaceDate: null,
+      hkToday,
+      incrementalUpToDate: false,
       markets: [],
       recentRaces: [],
+      todayRaces: [],
+      todayJpRaces: [],
+      analyzeRaces: [],
       completedRaces: [],
       lastSync: null,
     };
   }
 
-  const [racesCount, entriesCount, markets, recentRaces, completedRaces, lastSync, latestRace] =
-    await Promise.all([
+  const [
+    racesCount,
+    entriesCount,
+    markets,
+    recentRaces,
+    todayRaces,
+    todayJpRaces,
+    upcomingJpRaces,
+    completedRaces,
+    lastSync,
+    latestRace,
+  ] = await Promise.all([
       supabase.from("races").select("id", { count: "exact", head: true }),
       supabase.from("race_entries").select("id", { count: "exact", head: true }),
       supabase.from("markets").select("*").order("code"),
@@ -311,6 +364,27 @@ export async function getDashboardStats() {
         .order("race_date", { ascending: false })
         .order("race_no", { ascending: true })
         .limit(30),
+      supabase
+        .from("races")
+        .select("id, market, race_date, venue, race_no, race_class, distance_m, going, status, surface")
+        .eq("market", "HK")
+        .eq("race_date", hkToday)
+        .order("race_no", { ascending: true }),
+      supabase
+        .from("races")
+        .select("id, market, race_date, venue, race_no, race_class, distance_m, going, status, surface")
+        .eq("market", "JP")
+        .eq("race_date", hkToday)
+        .order("race_no", { ascending: true }),
+      supabase
+        .from("races")
+        .select("id, market, race_date, venue, race_no, race_class, distance_m, going, status, surface")
+        .eq("market", "JP")
+        .gte("race_date", hkToday)
+        .neq("status", "completed")
+        .order("race_date", { ascending: true })
+        .order("race_no", { ascending: true })
+        .limit(10),
       getCompletedRaces(60),
       supabase
         .from("sync_logs")
@@ -328,13 +402,37 @@ export async function getDashboardStats() {
         .maybeSingle(),
     ]);
 
+  const totalRaces = racesCount.count ?? 0;
+  const latestRaceDate = latestRace.data?.race_date ?? null;
+  const latestIso = latestRaceDate ? String(latestRaceDate).slice(0, 10) : null;
+
+  let incrementalUpToDate = false;
+  if (totalRaces >= 50 && latestIso) {
+    try {
+      const { hasIncrementalNewDays } = await import("@/lib/collectors/hkjc");
+      const hasNew = await hasIncrementalNewDays(latestIso);
+      incrementalUpToDate = !hasNew;
+    } catch {
+      incrementalUpToDate = false;
+    }
+  }
+
   return {
     configured: true,
-    totalRaces: racesCount.count ?? 0,
+    totalRaces,
     totalEntries: entriesCount.count ?? 0,
-    latestRaceDate: latestRace.data?.race_date ?? null,
+    latestRaceDate,
+    hkToday,
+    incrementalUpToDate,
     markets: markets.data ?? [],
     recentRaces: recentRaces.data ?? [],
+    todayRaces: todayRaces.data ?? [],
+    todayJpRaces: todayJpRaces.data ?? [],
+    analyzeRaces: mergeAnalyzeRaceList(
+      todayRaces.data ?? [],
+      todayJpRaces.data ?? [],
+      upcomingJpRaces.data ?? [],
+    ),
     completedRaces,
     lastSync: lastSync.data,
   };

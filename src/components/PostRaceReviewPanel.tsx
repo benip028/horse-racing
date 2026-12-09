@@ -1,8 +1,19 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import type { AdjustmentRecommendation, PostRaceReviewResult } from "@/types/analysis";
+import type {
+  AdjustmentRecommendation,
+  PostRaceReviewResult,
+} from "@/types/analysis";
+import type { FundDecoyAggregateStats } from "@/lib/analysis/fund-decoy-stats";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  applyReviewAdjustmentsToConfig,
+  diffReviewApply,
+} from "@/lib/analysis/apply-review-adjustments";
+import { loadV38ConfigFromStorage } from "@/lib/analysis/v38-config";
+import { applyV38Config } from "@/lib/analysis/v38-tune-history";
 
 interface RecentRace {
   id: string;
@@ -19,11 +30,17 @@ function formatRaceLabel(r: RecentRace) {
 }
 
 export default function PostRaceReviewPanel() {
+  const searchParams = useSearchParams();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<PostRaceReviewResult | null>(null);
   const [completedRaces, setCompletedRaces] = useState<RecentRace[]>([]);
   const [selectedRaceId, setSelectedRaceId] = useState<string | null>(null);
+  const [aggregateStats, setAggregateStats] =
+    useState<FundDecoyAggregateStats | null>(null);
+  const [aggregateLoading, setAggregateLoading] = useState(false);
+  const [applyingParams, setApplyingParams] = useState(false);
+  const [applyParamsNote, setApplyParamsNote] = useState<string | null>(null);
 
   async function loadCompletedRaces() {
     const res = await fetch("/api/stats", { cache: "no-store" });
@@ -40,12 +57,67 @@ export default function PostRaceReviewPanel() {
     void loadCompletedRaces();
   }, []);
 
+  useEffect(() => {
+    const id = searchParams.get("raceId");
+    if (id) setSelectedRaceId(id);
+  }, [searchParams]);
+
+  async function loadAggregateStats() {
+    setAggregateLoading(true);
+    try {
+      const res = await fetch("/api/analyze/fund-decoy-stats?limit=25", {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (res.ok) setAggregateStats(data as FundDecoyAggregateStats);
+    } finally {
+      setAggregateLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadAggregateStats();
+  }, []);
+
   const selectedRace = completedRaces.find((r) => r.id === selectedRaceId);
+
+  function handleApplyReviewParams() {
+    if (!result?.adjustments?.length) return;
+    setApplyingParams(true);
+    setApplyParamsNote(null);
+    try {
+      const prev = loadV38ConfigFromStorage();
+      const { config: next, appliedLabels, skippedReason } =
+        applyReviewAdjustmentsToConfig(prev, result.adjustments);
+      if (!appliedLabels.length) {
+        setApplyParamsNote(skippedReason ?? "無需變更");
+        return;
+      }
+      const changes = diffReviewApply(prev, next);
+      applyV38Config(next, {
+        source: "preset",
+        label: `覆盤一鍵套用：${appliedLabels.join("、")}`,
+        previousConfig: prev,
+        changes,
+      });
+      window.dispatchEvent(new Event("hkjc-v38-config-updated"));
+      setApplyParamsNote(
+        `已套用：${appliedLabels.join("；")}（共 ${changes.length} 項參數變更）。下一場「全面分析」會使用新設定。`,
+      );
+    } catch (e) {
+      setApplyParamsNote(
+        e instanceof Error ? e.message : "套用失敗",
+      );
+    } finally {
+      setApplyingParams(false);
+    }
+  }
 
   async function handleReview() {
     setLoading(true);
     setError(null);
     setResult(null);
+    setApplyParamsNote(null);
     try {
       const res = await fetch("/api/analyze/review", {
         method: "POST",
@@ -139,6 +211,60 @@ export default function PostRaceReviewPanel() {
         </button>
       </div>
 
+      {aggregateStats && aggregateStats.racesWithSnapshots > 0 && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-rose-950">
+              吸資 vs 真錢｜歷史校準（最近 {aggregateStats.racesSampled} 場完賽，
+              {aggregateStats.racesWithSnapshots} 場有賠率快照）
+            </h3>
+            <button
+              type="button"
+              onClick={() => void loadAggregateStats()}
+              disabled={aggregateLoading}
+              className="text-xs font-medium text-rose-800 hover:underline"
+            >
+              {aggregateLoading ? "計算中…" : "重新計算"}
+            </button>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <FundDecoyStatCard
+              title="高吸資標記 → 入前四"
+              value={
+                aggregateStats.highTop4Rate != null
+                  ? `${aggregateStats.highTop4Rate}%（${aggregateStats.highTop4Hit}/${aggregateStats.highFlagged}）`
+                  : "樣本不足"
+              }
+              hint="愈低愈適合避膽（假熱多）"
+            />
+            <FundDecoyStatCard
+              title="被買集群馬 → 入前四"
+              value={
+                aggregateStats.clusterTop4Rate != null
+                  ? `${aggregateStats.clusterTop4Rate}%（${aggregateStats.clusterTop4Hit}/${aggregateStats.clusterHorseFlags}）`
+                  : "樣本不足"
+              }
+              hint="愈高愈可信作同步真錢"
+            />
+          </div>
+          {aggregateStats.sampleHighMisses.length > 0 && (
+            <p className="mt-3 text-xs text-rose-900">
+              近期高吸資未入前四例：{" "}
+              {aggregateStats.sampleHighMisses
+                .slice(0, 4)
+                .map(
+                  (x) =>
+                    `${x.raceDate} R${x.raceNo} #${x.horseNo}→[${x.actualTop4.join(",")}]`,
+                )
+                .join("；")}
+            </p>
+          )}
+          <p className="mt-2 text-xs text-rose-800">
+            門檻可在 V3.8 → 臨場被買集群區調「吸資觀察／高風險門檻」。若高吸資入前四率明顯低於集群，維持避膽策略。
+          </p>
+        </div>
+      )}
+
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
           {error}
@@ -177,6 +303,35 @@ export default function PostRaceReviewPanel() {
               ok={result.accuracy.winHit}
             />
           </div>
+
+          {result.fundDecoyReview &&
+            (result.fundDecoyReview.highHorses.length > 0 ||
+              result.fundDecoyReview.clusterHorses.length > 0) && (
+              <Section title="吸資／真錢覆盤">
+                {result.fundDecoyReview.highHorses.length > 0 && (
+                  <p className="text-sm text-zinc-800">
+                    高吸資：{" "}
+                    {result.fundDecoyReview.highHorses
+                      .map(
+                        (h) =>
+                          `#${h.horseNo}${h.hitTop4 ? "✓入前四" : "✗未入前四"}`,
+                      )
+                      .join("、")}
+                  </p>
+                )}
+                {result.fundDecoyReview.clusterHorses.length > 0 && (
+                  <p className="mt-2 text-sm text-zinc-800">
+                    被買集群：{" "}
+                    {result.fundDecoyReview.clusterHorses
+                      .map(
+                        (h) =>
+                          `#${h.horseNo}${h.hitTop4 ? "✓入前四" : "✗未入前四"}`,
+                      )
+                      .join("、")}
+                  </p>
+                )}
+              </Section>
+            )}
 
           <Section title="實際前四名">
             <p className="text-lg font-bold text-zinc-900">
@@ -219,12 +374,33 @@ export default function PostRaceReviewPanel() {
           </Section>
 
           <Section title="V3.8 調整建議">
-            <p className="mb-3 text-xs text-violet-700">
-              覆盤建議已儲存。請到{" "}
-              <Link href="/racing/settings" className="font-semibold underline">
-                參數調整頁
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleApplyReviewParams}
+                disabled={applyingParams || result.adjustments.length === 0}
+                className="min-h-[44px] rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-violet-700 disabled:opacity-60"
+              >
+                {applyingParams ? "套用中…" : "一鍵套用覆盤建議參數"}
+              </button>
+              <Link
+                href="/racing/settings"
+                className="text-sm font-medium text-violet-800 underline"
+              >
+                進階微調
               </Link>
-              ，用滑桿微調或按「依覆盤建議快速套用」。
+            </div>
+            {applyParamsNote && (
+              <p className="mb-3 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm text-violet-950">
+                {applyParamsNote}
+              </p>
+            )}
+            <p className="mb-3 text-xs text-violet-700">
+              一鍵套用<strong>僅採高優先</strong>建議（最多 3 類），避免單場過度調參。跨多場驗證請用{" "}
+              <Link href="/racing/reports" className="font-semibold underline">
+                表現回測
+              </Link>
+              的「依回測自動調參」；調參歷史可在參數頁還原。
             </p>
             <div className="space-y-3">
               {result.adjustments.map((a, i) => (
@@ -343,6 +519,24 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     <div className="rounded-xl border border-zinc-200 bg-white p-5">
       <h3 className="text-sm font-semibold text-zinc-700">{title}</h3>
       <div className="mt-3">{children}</div>
+    </div>
+  );
+}
+
+function FundDecoyStatCard({
+  title,
+  value,
+  hint,
+}: {
+  title: string;
+  value: string;
+  hint: string;
+}) {
+  return (
+    <div className="rounded-lg border border-rose-200 bg-white p-4">
+      <p className="text-xs font-semibold text-rose-900">{title}</p>
+      <p className="mt-1 text-lg font-bold text-zinc-900">{value}</p>
+      <p className="mt-1 text-xs text-rose-800">{hint}</p>
     </div>
   );
 }

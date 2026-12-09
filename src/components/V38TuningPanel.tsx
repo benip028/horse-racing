@@ -18,6 +18,11 @@ import {
   type V38TuneHistoryEntry,
 } from "@/lib/analysis/v38-tune-history";
 import { formatParamValue } from "@/lib/analysis/auto-tune";
+import {
+  applyV38Preset,
+  getV38PresetLabel,
+  type V38PresetId,
+} from "@/lib/analysis/v38-presets";
 import type { AdjustmentRecommendation } from "@/types/analysis";
 
 interface V38TuningPanelProps {
@@ -77,6 +82,13 @@ const PARAM_GROUPS: Array<{ title: string; keys: Array<keyof V38Config> }> = [
       "lateSteamClusterProbRank",
       "lateSteamClusterMinConfidence",
       "lateSteamClusterAutoOverride",
+      "fundDecoyProbPenalty",
+      "fundDecoyBlockQuartetBanker",
+      "fundDecoyFinalSecWindow",
+      "fundDecoyFinalMinuteWeight",
+      "fundDecoyWatchScore",
+      "fundDecoyHighScore",
+      "fundDecoyDemoteTierceHead",
       "preRaceRefreshSecNormal",
       "preRaceRefreshSecFinal",
       "preRaceRefreshSecUrgent",
@@ -91,6 +103,7 @@ const PARAM_GROUPS: Array<{ title: string; keys: Array<keyof V38Config> }> = [
       "upsetClass2",
       "upsetClass5",
       "upsetWetDirtNewJockey",
+      "upsetAwtExtra",
       "tierceUpsetWeight",
     ],
   },
@@ -191,6 +204,26 @@ export default function V38TuningPanel({
     refreshHistory();
   }
 
+  function applyBuiltInPreset(id: V38PresetId) {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    sessionStartRef.current = null;
+    const prev = loadV38ConfigFromStorage();
+    const { config: next, changes } = applyV38Preset(config, id);
+    onChange(next);
+    applyV38Config(next, {
+      source: "preset",
+      label: getV38PresetLabel(id),
+      previousConfig: prev,
+      changes: changes.map((c) => ({
+        key: c.key,
+        before: c.before,
+        after: c.after,
+        reason: c.reason,
+      })),
+    });
+    refreshHistory();
+  }
+
   function applyReviewPreset(preset: "outer" | "longshot" | "hot" | "pace") {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     sessionStartRef.current = null;
@@ -268,6 +301,23 @@ export default function V38TuningPanel({
           </div>
         </div>
       )}
+
+      <div className="mb-5 rounded-xl border border-sky-200 bg-sky-50/80 p-4">
+        <p className="text-sm font-semibold text-sky-900">建議預設（一鍵套用）</p>
+        <p className="mt-1 text-xs text-sky-800">
+          預設會套用到全日所有場次。同卡若混有草地（例如第 3 場）與 AWT，草地場以場地狀況（Going）為主，勿只靠泥地預設；分析頁語境會顯示「跑道：草地／全天候」。
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <PresetBtn
+            label="AWT／泥地賽日"
+            onClick={() => applyBuiltInPreset("awt-meeting")}
+          />
+          <PresetBtn
+            label="臨場追熱"
+            onClick={() => applyBuiltInPreset("live-steam")}
+          />
+        </div>
+      </div>
 
       <div className="mb-5 flex flex-wrap gap-2">
         <button
@@ -505,6 +555,10 @@ export function useV38Config() {
     const merged = loadV38ConfigFromStorage();
     setConfig(merged);
     saveV38ConfigToStorage(merged);
+    const onExternal = () => setConfig(loadV38ConfigFromStorage());
+    window.addEventListener("hkjc-v38-config-updated", onExternal);
+    return () =>
+      window.removeEventListener("hkjc-v38-config-updated", onExternal);
   }, []);
 
   return [config, setConfig] as const;

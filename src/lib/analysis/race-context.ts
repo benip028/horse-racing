@@ -92,6 +92,13 @@ export function computeRaceContext(
   );
   const wetSlow = isWetSlowGoing(params.going);
   const dirtAwt = isDirtOrAllWeather(params.surface);
+
+  const goingLabel = params.going?.trim() || "場地待公布";
+  if (dirtAwt) {
+    labels.push(`跑道：全天候／泥地 · ${goingLabel}`);
+  } else {
+    labels.push(`跑道：草地 · ${goingLabel}`);
+  }
   const newJockey = fieldHasNewJockey(params.horses, jockeyStats);
 
   if (griffin) {
@@ -115,6 +122,13 @@ export function computeRaceContext(
   } else if (classNum != null && classNum >= 4) {
     labels.push(`第${classNum}班（略增冷門權重）`);
     upsetMultiplier *= 1 + (cfg.upsetClass5 - 1) * 0.35;
+  }
+
+  if (dirtAwt && classNum != null && classNum >= 4) {
+    upsetMultiplier *= cfg.upsetAwtExtra;
+    labels.push(
+      `泥地／AWT ${classNum}班（額外爆冷 ×${cfg.upsetAwtExtra.toFixed(2)}）`,
+    );
   }
 
   upsetMultiplier = Math.round(upsetMultiplier * 1000) / 1000;
@@ -142,6 +156,7 @@ export function computeRaceContext(
 
   return {
     isStraight,
+    isAwt: dirtAwt,
     upsetMultiplier,
     effectiveLongshotMin,
     effectiveLongshotMinLong,

@@ -1,5 +1,6 @@
 import { fetchWinOddsMap } from "@/lib/collectors/hkjc/racecard";
 import type { HkjcVenue } from "@/lib/collectors/hkjc/parser";
+import type { MeetingVenueCode } from "@/lib/collectors/hkjc/meeting-venue";
 import { createServerClient } from "@/lib/supabase/server";
 
 export type OddsSource = "live" | "final" | "snapshot";
@@ -30,10 +31,22 @@ interface RaceRow {
   venue: string;
   race_no: number;
   status?: string | null;
+  raw_metadata?: { venueCode?: string } | null;
+  market?: string;
 }
 
 export function venueToCode(venue: string): HkjcVenue {
   return venue.toLowerCase().includes("happy") ? "HV" : "ST";
+}
+
+export function resolveMeetingVenueCode(
+  race: Pick<RaceRow, "venue"> &
+    Partial<Pick<RaceRow, "market" | "raw_metadata">>,
+): MeetingVenueCode {
+  const code = race.raw_metadata?.venueCode;
+  if (code && typeof code === "string") return code;
+  if (race.market === "JP" || race.venue.includes("日本")) return "S1";
+  return venueToCode(race.venue);
 }
 
 export function toHkjcDate(isoDate: string): string {
@@ -60,11 +73,13 @@ export async function isRaceCompleted(raceId: string): Promise<boolean> {
 }
 
 export async function fetchLiveOddsForRace(
-  race: Pick<RaceRow, "race_date" | "venue" | "race_no">,
+  race: Pick<RaceRow, "race_date" | "venue" | "race_no"> &
+    Partial<Pick<RaceRow, "id" | "market" | "raw_metadata">>,
 ): Promise<Map<number, number>> {
+  const venueCode = resolveMeetingVenueCode(race);
   return fetchWinOddsMap({
     raceDate: toHkjcDate(race.race_date),
-    venue: venueToCode(race.venue),
+    venue: venueCode,
     raceNo: race.race_no,
   });
 }
@@ -122,7 +137,7 @@ export async function refreshLiveOdds(raceId: string): Promise<RefreshOddsResult
 
   const { data: race } = await supabase
     .from("races")
-    .select("id, race_date, venue, race_no")
+    .select("id, race_date, venue, race_no, market, raw_metadata")
     .eq("id", raceId)
     .single();
 

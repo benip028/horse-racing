@@ -25,6 +25,16 @@ export interface HorseScoreInput {
   oddsMovementPct?: number | null;
 }
 
+export type FundDecoyLevel = "none" | "watch" | "high";
+
+export interface FundDecoyAssessment {
+  level: FundDecoyLevel;
+  /** 0–100 啟發式分數，越高越像單匹吸資／假熱 */
+  score: number;
+  signals: string[];
+  summary: string;
+}
+
 export interface HorseScoreResult {
   horseNo: number;
   horseName: string;
@@ -40,6 +50,7 @@ export interface HorseScoreResult {
   stableRole: "main" | "backup" | "shield" | "solo";
   factors: Record<string, number>;
   summary: string;
+  fundDecoy?: FundDecoyAssessment;
 }
 
 export interface DrawBiasStats {
@@ -91,6 +102,38 @@ export interface QuartetComboPick {
   stakeAmount: string;
 }
 
+export interface QuartetBankerPick {
+  horseNo: number;
+  horseName: string;
+  winOdds: number | null;
+  grade: ProbabilityGrade;
+  role: "主膽" | "副膽" | "腳";
+  reason: string;
+  fundDecoyLevel?: FundDecoyLevel | "none";
+  /** 吸資／降級副膽等備註 */
+  remark?: string;
+}
+
+export interface QuartetDoubleBankerTicket {
+  horses: [number, number, number, number];
+  combination: string;
+  stakeAmount: string;
+  note: string;
+}
+
+/** 四連環：兩匹膽必須入選前四，其餘兩匹由「腳」池配對 */
+export interface QuartetDoubleBankerPlan {
+  bankers: [QuartetBankerPick, QuartetBankerPick];
+  legPool: QuartetBankerPick[];
+  tickets: QuartetDoubleBankerTicket[];
+  /** 馬會投注站常用寫法 */
+  hkjcNotation: string;
+  comboCount: number;
+  budgetTotal: number;
+  stakePerCombo: string;
+  summary: string;
+}
+
 export interface WinPlaceStrategy {
   budgetLabel: string;
   win: {
@@ -135,6 +178,10 @@ export interface RaceAnalysisResult {
   tierceBackup: TiercePick;
   trioPick: string;
   quartetCombos: QuartetComboPick[];
+  quartetDoubleBanker?: QuartetDoubleBankerPlan;
+  /** 全場吸資／假熱提示（供 UI 與覆盤） */
+  fundDecoyHint?: string | null;
+  trueMoneyHint?: string | null;
   winPlaceStrategy: WinPlaceStrategy;
   v38Checks: Record<string, boolean>;
   actualTierce?: string | null;
@@ -161,6 +208,7 @@ export interface RaceAnalysisResult {
 
 export interface RaceContext {
   isStraight: boolean;
+  isAwt: boolean;
   upsetMultiplier: number;
   effectiveLongshotMin: number;
   effectiveLongshotMinLong: number;
@@ -266,6 +314,14 @@ export interface PostRaceReviewResult {
     scorePct: number;
     lateSteamTierceHit?: boolean;
     lateSteamClusterDetected?: boolean;
+    fundDecoyHighFlagged?: number;
+    fundDecoyHighTop4?: number;
+    fundDecoyClusterTop4?: number;
+    fundDecoyClusterSize?: number;
+  };
+  fundDecoyReview?: {
+    highHorses: Array<{ horseNo: number; hitTop4: boolean; level: string }>;
+    clusterHorses: Array<{ horseNo: number; hitTop4: boolean }>;
   };
   adjustments: AdjustmentRecommendation[];
   summary: string;
@@ -295,7 +351,7 @@ export interface RaceCardEntry {
 }
 
 export interface RaceCardRace {
-  market: "HK";
+  market: import("@/types/racing").MarketCode;
   externalId: string;
   raceDate: string;
   venue: string;
@@ -305,7 +361,10 @@ export interface RaceCardRace {
   distanceM: number;
   going: string;
   course: string;
-  surface: "turf" | "all_weather" | "unknown";
+  surface: "turf" | "dirt" | "all_weather" | "unknown";
   purse: string;
   entries: RaceCardEntry[];
+  /** HKJC GraphQL venueCode（海外 S1 等） */
+  venueCode?: string;
+  countryCode?: string | null;
 }

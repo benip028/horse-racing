@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { formatFootballMatchSelectLabel } from "@/lib/football/match-label";
 import type { FootballAnalysisResult, FootballMatchRow } from "@/types/football";
 import FootballFundamentalsPanel from "@/components/football/FootballFundamentalsPanel";
 import FootballMarketPanel from "@/components/football/FootballMarketPanel";
@@ -77,8 +78,13 @@ export default function FootballAnalyzePanel() {
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [saveHint, setSaveHint] = useState<string | null>(null);
   const [marketKey, setMarketKey] = useState(0);
+  const [syncingResults, setSyncingResults] = useState(false);
+  const [resultsNote, setResultsNote] = useState<string | null>(null);
   const matchIdRef = useRef(matchId);
   matchIdRef.current = matchId;
+
+  const isFinished = (m: FootballMatchRow) =>
+    Boolean(m.score) || /END|PAYOUT|COMPLETE/i.test(m.status);
 
   const loadMatches = useCallback(async () => {
     const res = await fetch("/api/football/matches", { cache: "no-store" });
@@ -148,19 +154,102 @@ export default function FootballAnalyzePanel() {
 
   const selected = matches.find((m) => m.id === matchId);
 
+  async function syncResults() {
+    setSyncingResults(true);
+    setResultsNote(null);
+    try {
+      const res = await fetch("/api/football/sync-results", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "更新失敗");
+      setResultsNote(data.message ?? "賽果已同步");
+      await loadMatches();
+    } catch (e) {
+      setResultsNote(e instanceof Error ? e.message : "更新失敗");
+    } finally {
+      setSyncingResults(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-4">
         <p className="text-sm text-zinc-700">
-          依馬會即時賠率做<strong>比例去水</strong>與
-          <strong> EV</strong>，輸出主客和／讓球／大細建議。與賽馬 V3.8
-          無關；門檻請在
-          <Link href="/football/settings" className="text-sky-700 underline">
-            足球參數
-          </Link>
-          調整。
+          <strong>建議流程：</strong>開賽前「執行分析」並確認已寫入資料庫 → 完場後「更新賽果」→
+          「賽後覆盤」→ 累積多場後至「表現報告」一鍵調參（勿每場亂拉滑桿）。
+          參數獨立於賽馬，儲存於 <code className="text-xs">hkjc_fb_config</code>。
         </p>
       </div>
+
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <p className="text-sm font-semibold text-emerald-950">賽果</p>
+            <p className="mt-1 text-xs text-emerald-900">
+              從馬會賽程寫入已完場比分（覆盤與回測依賴 Supabase）。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void syncResults()}
+            disabled={syncingResults || loading}
+            className="min-h-[44px] rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+          >
+            {syncingResults ? "更新中…" : "更新賽果"}
+          </button>
+        </div>
+        {selected && (
+          <p className="mt-3 text-sm text-emerald-950">
+            本場：{selected.homeTeam} vs {selected.awayTeam}
+            {selected.score ? (
+              <>
+                {" "}
+                · 比分 <strong>{selected.score}</strong>
+                {isFinished(selected) ? "（已完場）" : ""}
+              </>
+            ) : (
+              " · 尚未有比分（完場後請按上方更新）"
+            )}
+          </p>
+        )}
+        {resultsNote && (
+          <p className="mt-2 text-xs text-emerald-800">{resultsNote}</p>
+        )}
+      </div>
+
+      {selected && isFinished(selected) && (
+        <div className="rounded-xl border border-violet-300 bg-violet-50/90 p-4">
+          <p className="text-sm font-semibold text-violet-950">賽後下一步</p>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs text-violet-900">
+            <li>
+              若賽前未分析：仍可依賽果學習，但覆盤無法對比推介（請養成開賽前分析習慣）。
+            </li>
+            <li>
+              到{" "}
+              <Link
+                href={`/football/review?matchId=${encodeURIComponent(matchId)}`}
+                className="font-semibold underline"
+              >
+                賽後覆盤
+              </Link>{" "}
+              比對 HAD／CRS／HIL 推介。
+            </li>
+            <li>
+              累積約 15 場覆盤後，至{" "}
+              <Link href="/football/reports" className="font-semibold underline">
+                表現報告
+              </Link>{" "}
+              執行「批次覆盤」與「依回測自動調參」。
+            </li>
+            <li>
+              微調門檻可至{" "}
+              <Link href="/football/settings" className="font-semibold underline">
+                參數調整
+              </Link>
+              。
+            </li>
+          </ol>
+        </div>
+      )}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
         <Button
@@ -183,7 +272,7 @@ export default function FootballAnalyzePanel() {
           >
             {matches.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.matchDate} · {m.homeTeam} v {m.awayTeam} · {m.tournament}
+                {formatFootballMatchSelectLabel(m)}
               </option>
             ))}
           </select>

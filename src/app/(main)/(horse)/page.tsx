@@ -35,7 +35,7 @@ export default async function RacingHomePage() {
               ? String(stats.latestRaceDate).slice(0, 10)
               : "尚未同步"
           }
-          subtitle="賽馬日不會自動更新，請按「更新最新賽事」補今日"
+          subtitle="賽馬日≠每日曆日；臨場以排位表為準。首頁「更新最新賽事」可補今日沙田／谷草"
         />
         <OverviewCard
           title="已收錄賽事"

@@ -213,8 +213,14 @@ export function scoreRace(
       factors.jockeyTrainer = cfg.jockeyTrainerBoost;
     }
 
-    if (horse.sameCourseTop3Rate != null && horse.sameCourseTop3Rate >= 0.35) {
-      factors.sameCourse = cfg.sameCourseBoost;
+    const sameCourseMin = ctx?.isAwt ? 0.28 : 0.35;
+    if (
+      horse.sameCourseTop3Rate != null &&
+      horse.sameCourseTop3Rate >= sameCourseMin
+    ) {
+      factors.sameCourse = ctx?.isAwt
+        ? Math.min(1.2, cfg.sameCourseBoost * 1.06)
+        : cfg.sameCourseBoost;
     }
 
     if (horse.oddsMovementPct != null) {
@@ -266,6 +272,16 @@ export function scoreRace(
       horse.winOdds >= 15
     ) {
       adjusted = Math.max(adjusted, effLongMin * 0.9);
+    }
+
+    if (
+      ctx?.isAwt &&
+      ctx.upsetMultiplier >= 1.12 &&
+      horse.winOdds &&
+      horse.winOdds >= 8 &&
+      horse.winOdds < 20
+    ) {
+      adjusted = Math.max(adjusted, effLongMin * 1.4);
     }
 
     adjusted = Math.min(0.85, Math.max(0.03, adjusted));

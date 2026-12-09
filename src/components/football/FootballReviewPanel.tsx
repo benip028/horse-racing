@@ -1,14 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { formatFootballMatchSelectLabel } from "@/lib/football/match-label";
 import type {
   FootballMatchRow,
   FootballReviewResult,
 } from "@/types/football";
 
 export default function FootballReviewPanel() {
+  const searchParams = useSearchParams();
+  const urlMatchId = searchParams.get("matchId") ?? "";
   const [matches, setMatches] = useState<FootballMatchRow[]>([]);
-  const [matchId, setMatchId] = useState("");
+  const [matchId, setMatchId] = useState(urlMatchId);
   const [result, setResult] = useState<FootballReviewResult | null>(null);
   const [hadAnalysis, setHadAnalysis] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -25,10 +29,11 @@ export default function FootballReviewPanel() {
     const pick = ended.length > 0 ? ended : list;
     setMatches(pick);
     setMatchId((prev) => {
-      if (prev && pick.some((m) => m.id === prev)) return prev;
+      const want = prev || urlMatchId;
+      if (want && pick.some((m) => m.id === want)) return want;
       return pick[0]?.id ?? "";
     });
-  }, []);
+  }, [urlMatchId]);
 
   useEffect(() => {
     void loadMatches().catch(() => undefined);
@@ -74,7 +79,7 @@ export default function FootballReviewPanel() {
           >
             {matches.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.matchDate} {m.homeTeam} v {m.awayTeam}
+                {formatFootballMatchSelectLabel(m)}
                 {m.score ? `（${m.score}）` : ""}
               </option>
             ))}

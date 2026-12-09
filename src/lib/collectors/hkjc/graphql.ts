@@ -1,4 +1,5 @@
 import type { HkjcVenue } from "./parser";
+import type { MeetingVenueCode } from "./meeting-venue";
 
 const GRAPHQL_URL = "https://info.cld.hkjc.com/graphql/base/";
 
@@ -227,6 +228,7 @@ export interface GraphqlMeeting {
   date: string;
   status: string;
   totalNumberOfRace: number;
+  country?: { code?: string; namech?: string; nameen?: string };
   races: GraphqlRace[];
 }
 
@@ -246,6 +248,8 @@ async function graphqlRequest(
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
+      Origin: "https://racing.hkjc.com",
+      Referer: "https://racing.hkjc.com/",
       "User-Agent":
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     },
@@ -269,18 +273,18 @@ async function graphqlRequest(
 }
 
 export async function fetchActiveMeetings(): Promise<
-  Array<{ date: string; venueCode: HkjcVenue }>
+  Array<{ date: string; venueCode: MeetingVenueCode }>
 > {
   const data = await graphqlRequest({});
   return (data?.activeMeetings ?? []).map((m) => ({
     date: m.date,
-    venueCode: m.venueCode as HkjcVenue,
+    venueCode: m.venueCode,
   }));
 }
 
 export async function fetchGraphqlMeeting(
   isoDate: string,
-  venueCode: HkjcVenue,
+  venueCode: MeetingVenueCode,
 ): Promise<GraphqlMeeting | null> {
   const data = await graphqlRequest({ date: isoDate, venueCode });
   const meeting = data?.raceMeetings?.[0] ?? null;
@@ -291,7 +295,7 @@ export async function fetchGraphqlMeeting(
 
 export async function raceExistsInMeeting(
   isoDate: string,
-  venueCode: HkjcVenue,
+  venueCode: MeetingVenueCode,
   raceNo: number,
 ): Promise<boolean> {
   try {
@@ -308,7 +312,7 @@ export async function raceExistsInMeeting(
 
 export async function fetchGraphqlRace(
   isoDate: string,
-  venueCode: HkjcVenue,
+  venueCode: MeetingVenueCode,
   raceNo: number,
 ): Promise<{ meeting: GraphqlMeeting; race: GraphqlRace } | null> {
   let meeting = await fetchGraphqlMeeting(isoDate, venueCode);

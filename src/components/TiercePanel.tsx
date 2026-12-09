@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import type { HorseScoreResult, RaceAnalysisResult } from "@/types/analysis";
+import type {
+  AdjustmentRecommendation,
+  HorseScoreResult,
+  RaceAnalysisResult,
+} from "@/types/analysis";
 import { useV38Config } from "@/components/V38TuningPanel";
 import {
   buildLateOddsAdvice,
@@ -13,15 +17,23 @@ import {
   resolvePreRaceRefreshSec,
   type PreRaceRefreshPlan,
 } from "@/lib/analysis/pre-race-refresh";
+import {
+  applyReviewAdjustmentsToConfig,
+  diffReviewApply,
+} from "@/lib/analysis/apply-review-adjustments";
+import { loadV38ConfigFromStorage } from "@/lib/analysis/v38-config";
+import { applyV38Config } from "@/lib/analysis/v38-tune-history";
 
 interface RecentRace {
   id: string;
+  market?: string;
   race_date: string;
   venue: string;
   race_no: number;
   race_class: string | null;
   distance_m: number | null;
   status?: string | null;
+  going?: string | null;
 }
 
 interface OddsMeta {
@@ -46,6 +58,32 @@ const ODDS_SOURCE_LABEL: Record<string, string> = {
   snapshot: "已存快照",
 };
 
+const REVIEW_ADJUSTMENTS_KEY = "hkjc_last_review_adjustments";
+
+function CollapsibleBlock({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <details className="mt-4 rounded-xl border border-zinc-200 bg-zinc-50/80">
+      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-zinc-800">
+        {title}
+        {hint && (
+          <span className="mt-0.5 block text-xs font-normal text-zinc-500">
+            {hint}
+          </span>
+        )}
+      </summary>
+      <div className="border-t border-zinc-200 px-4 py-3">{children}</div>
+    </details>
+  );
+}
+
 interface SavedAnalysis {
   id: string;
   race_date: string;
@@ -59,6 +97,33 @@ interface SavedAnalysis {
   ai_narrative: string | null;
   horse_scores: HorseScoreResult[];
   created_at: string;
+}
+
+interface RaceResultsView {
+  raceId: string;
+  raceDate: string;
+  venue: string;
+  raceNo: number;
+  status: string;
+  hasResults: boolean;
+  topFour: Array<{
+    horseNo: number;
+    horseName: string;
+    placing: number | null;
+    draw: number | null;
+    winOdds: number | null;
+  }>;
+  entries: RaceResultsView["topFour"];
+  dividends: Array<{
+    pool: string;
+    winningCombination: string | null;
+    dividend: number | null;
+  }>;
+  highlights: {
+    tierce: string | null;
+    quartet: string | null;
+    first4: string | null;
+  };
 }
 
 export default function TiercePanel() {
@@ -92,7 +157,23 @@ export default function TiercePanel() {
   const [completedRaceIds, setCompletedRaceIds] = useState<Set<string>>(
     new Set(),
   );
+  const [jpSyncing, setJpSyncing] = useState(false);
+  const [jpSyncNote, setJpSyncNote] = useState<string | null>(null);
+  const [raceResults, setRaceResults] = useState<RaceResultsView | null>(null);
+  const [resultsLoading, setResultsLoading] = useState(false);
+  const [resultsSyncing, setResultsSyncing] = useState(false);
+  const [resultsNote, setResultsNote] = useState<string | null>(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewAdjustments, setReviewAdjustments] = useState<
+    AdjustmentRecommendation[] | null
+  >(null);
+  const [reviewSummary, setReviewSummary] = useState<string | null>(null);
+  const [applyingReviewParams, setApplyingReviewParams] = useState(false);
+  const [applyReviewParamsNote, setApplyReviewParamsNote] = useState<
+    string | null
+  >(null);
 
+  const hasJpRace = recentRaces.some((r) => r.market === "JP");
   const selectedRace = recentRaces.find((r) => r.id === selectedRaceId);
   const isUpcoming = selectedRaceId
     ? !completedRaceIds.has(selectedRaceId)
@@ -210,6 +291,136 @@ export default function TiercePanel() {
   const liveCycleRef = useRef(runLiveUpdateCycle);
   liveCycleRef.current = runLiveUpdateCycle;
 
+  async function syncJapanFromAnalyze() {
+    setJpSyncing(true);
+    setJpSyncNote(null);
+    setError(null);
+    try {
+      const res = await fetch("/api/sync/overseas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ venueCode: "S1", saveToDb: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "同步失敗");
+      setJpSyncNote(data.message ?? "同步完成");
+      if ((data.racesProcessed ?? 0) === 0) {
+        setJpSyncNote(
+          `未取得日本場次：${(data.errors ?? []).join("；") || "請稍後再試或到資料總表同步"}`,
+        );
+      }
+      await loadContext();
+    } catch (e) {
+      setJpSyncNote(e instanceof Error ? e.message : "同步失敗");
+    } finally {
+      setJpSyncing(false);
+    }
+  }
+
+  async function loadRaceResults(raceId: string) {
+    setResultsLoading(true);
+    setResultsNote(null);
+    try {
+      const res = await fetch(`/api/race-results?raceId=${raceId}`);
+      if (res.ok) {
+        setRaceResults((await res.json()) as RaceResultsView);
+      } else {
+        setRaceResults(null);
+      }
+    } catch {
+      setRaceResults(null);
+    } finally {
+      setResultsLoading(false);
+    }
+  }
+
+  function handleApplyReviewParamsOneClick() {
+    if (!reviewAdjustments?.length) return;
+    setApplyingReviewParams(true);
+    setApplyReviewParamsNote(null);
+    try {
+      const prev = loadV38ConfigFromStorage();
+      const { config: next, appliedLabels, skippedReason } =
+        applyReviewAdjustmentsToConfig(prev, reviewAdjustments);
+      if (!appliedLabels.length) {
+        setApplyReviewParamsNote(skippedReason ?? "無需變更");
+        return;
+      }
+      const changes = diffReviewApply(prev, next);
+      applyV38Config(next, {
+        source: "preset",
+        label: `覆盤一鍵套用：${appliedLabels.join("、")}`,
+        previousConfig: prev,
+        changes,
+      });
+      window.dispatchEvent(new Event("hkjc-v38-config-updated"));
+      setApplyReviewParamsNote(
+        `已套用：${appliedLabels.join("；")}（${changes.length} 項變更）`,
+      );
+    } catch (e) {
+      setApplyReviewParamsNote(
+        e instanceof Error ? e.message : "套用失敗",
+      );
+    } finally {
+      setApplyingReviewParams(false);
+    }
+  }
+
+  async function handlePostRaceReview() {
+    if (!selectedRaceId) return;
+    setReviewLoading(true);
+    setReviewSummary(null);
+    setReviewAdjustments(null);
+    setError(null);
+    try {
+      const res = await fetch("/api/analyze/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ raceId: selectedRaceId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "覆盤失敗");
+      const adjs = (data.adjustments ?? []) as AdjustmentRecommendation[];
+      setReviewAdjustments(adjs);
+      setReviewSummary(
+        typeof data.summary === "string" ? data.summary : "覆盤完成",
+      );
+      localStorage.setItem(REVIEW_ADJUSTMENTS_KEY, JSON.stringify(adjs));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "覆盤失敗");
+    } finally {
+      setReviewLoading(false);
+    }
+  }
+
+  async function handleSyncRaceResults(scope: "race" | "meeting") {
+    if (!selectedRaceId) return;
+    setResultsSyncing(true);
+    setResultsNote(null);
+    setError(null);
+    try {
+      const res = await fetch("/api/race-results", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ raceId: selectedRaceId, scope }),
+      });
+      const data = await res.json();
+      setResultsNote(data.message ?? (data.ok ? "已更新" : "未取得賽果"));
+      if (data.errors?.length) {
+        setResultsNote(
+          `${data.message}（${(data.errors as string[]).slice(0, 2).join("；")}）`,
+        );
+      }
+      if (data.view) setRaceResults(data.view as RaceResultsView);
+      else await loadRaceResults(selectedRaceId);
+      await loadContext();
+    } catch (e) {
+      setResultsNote(e instanceof Error ? e.message : "更新賽果失敗");
+    } finally {
+      setResultsSyncing(false);
+    }
+  }
+
   async function loadContext() {
     const [statsRes, listRes] = await Promise.all([
       fetch("/api/stats"),
@@ -217,13 +428,28 @@ export default function TiercePanel() {
     ]);
     const stats = await statsRes.json();
     const list = await listRes.json();
-    setRecentRaces(stats.recentRaces ?? []);
+    const races =
+      (stats.analyzeRaces?.length ?? 0) > 0
+        ? stats.analyzeRaces
+        : stats.recentRaces;
+    const deduped: RecentRace[] = [];
+    const seen = new Set<string>();
+    for (const r of races ?? []) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
+      deduped.push(r);
+    }
+    setRecentRaces(deduped);
     setCompletedRaceIds(
       new Set((stats.completedRaces ?? []).map((r: { id: string }) => r.id)),
     );
     setSavedAnalyses(list.analyses ?? []);
-    if (!selectedRaceId && stats.recentRaces?.[0]?.id) {
-      setSelectedRaceId(stats.recentRaces[0].id);
+    const pickList =
+      (stats.analyzeRaces?.length ?? 0) > 0
+        ? stats.analyzeRaces
+        : stats.recentRaces;
+    if (!selectedRaceId && pickList?.[0]?.id) {
+      setSelectedRaceId(pickList[0].id);
     }
   }
 
@@ -232,7 +458,15 @@ export default function TiercePanel() {
   }, []);
 
   useEffect(() => {
-    if (selectedRaceId) loadOddsMeta(selectedRaceId);
+    if (selectedRaceId) {
+      loadOddsMeta(selectedRaceId);
+      void loadRaceResults(selectedRaceId);
+    } else {
+      setRaceResults(null);
+    }
+    setReviewAdjustments(null);
+    setReviewSummary(null);
+    setApplyReviewParamsNote(null);
     setLateOddsAdvice(null);
     setRacePostTimeMs(null);
     openingAnalysisRef.current = null;
@@ -377,11 +611,40 @@ export default function TiercePanel() {
           <div className="mt-3 rounded-lg border border-violet-300 bg-white px-4 py-3">
             <p className="text-xs text-zinc-500">目前選定分析場次</p>
             <p className="text-base font-bold text-violet-900">
-              {selectedRace.race_date} · {selectedRace.venue} · 第{selectedRace.race_no}場
+              {selectedRace.market === "JP" ? "🇯🇵 " : ""}
+              {selectedRace.race_date} · {selectedRace.venue} · 第
+              {selectedRace.race_no}場
               {selectedRace.distance_m ? ` · ${selectedRace.distance_m}m` : ""}
+              {selectedRace.going ? ` · ${selectedRace.going}` : ""}
             </p>
           </div>
         )}
+
+        <CollapsibleBlock
+          title="日本轉播（S1）— 進階"
+          hint="多數賽馬日可略過"
+        >
+          <p className="text-sm text-indigo-950">
+            下拉清單只顯示<strong>已寫入資料庫</strong>的賽事。未見「日本 ·」場次時，請先同步（與
+            bet.hkjc 同日 S1）。
+          </p>
+          <button
+            type="button"
+            onClick={() => syncJapanFromAnalyze()}
+            disabled={jpSyncing || loading}
+            className="mt-3 min-h-[44px] rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+          >
+            {jpSyncing ? "同步日本賽事中…" : "一鍵同步今日日本（S1）"}
+          </button>
+          {jpSyncNote && (
+            <p className="mt-2 text-xs text-indigo-800">{jpSyncNote}</p>
+          )}
+          {hasJpRace && (
+            <p className="mt-2 text-xs font-medium text-emerald-800">
+              已載入日本場，請在下拉選「日本 · …」
+            </p>
+          )}
+        </CollapsibleBlock>
 
         {recentRaces.length > 0 && (
           <div className="mt-4">
@@ -396,11 +659,195 @@ export default function TiercePanel() {
             >
               {recentRaces.map((r) => (
                 <option key={r.id} value={r.id}>
+                  {r.market === "JP" ? "日本 · " : ""}
                   {r.race_date} · {r.venue} · R{r.race_no}
                   {r.distance_m ? ` · ${r.distance_m}m` : ""}
+                  {completedRaceIds.has(r.id) ? " · 已完賽" : ""}
                 </option>
               ))}
             </select>
+          </div>
+        )}
+
+        {selectedRaceId && selectedRace?.market !== "JP" && (
+          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/80 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-emerald-950">賽果</p>
+                <p className="mt-1 text-xs text-emerald-900">
+                  從馬會賽果頁寫入名次與派彩；開跑後可按更新。
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleSyncRaceResults("race")}
+                  disabled={resultsSyncing || loading}
+                  className="min-h-[44px] rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {resultsSyncing ? "更新中…" : "更新本場賽果"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSyncRaceResults("meeting")}
+                  disabled={resultsSyncing || loading}
+                  className="min-h-[44px] rounded-lg border border-emerald-400 bg-white px-4 py-2 text-sm font-semibold text-emerald-900 disabled:opacity-60"
+                >
+                  更新本賽馬日全部
+                </button>
+              </div>
+            </div>
+            {resultsNote && (
+              <p className="mt-2 text-xs text-emerald-800">{resultsNote}</p>
+            )}
+            {resultsLoading ? (
+              <p className="mt-3 text-sm text-emerald-800">載入賽果中…</p>
+            ) : raceResults?.hasResults ? (
+              <div className="mt-3 space-y-3">
+                <p className="text-sm font-bold text-emerald-950">
+                  前四名：
+                  {raceResults.topFour
+                    .map(
+                      (e) =>
+                        `#${e.horseNo}${e.horseName ? ` ${e.horseName}` : ""}`,
+                    )
+                    .join(" → ")}
+                </p>
+                {(raceResults.highlights.tierce ||
+                  raceResults.highlights.quartet ||
+                  raceResults.highlights.first4) && (
+                  <ul className="space-y-1 text-xs text-emerald-900">
+                    {raceResults.highlights.tierce && (
+                      <li>三重彩：{raceResults.highlights.tierce}</li>
+                    )}
+                    {raceResults.highlights.quartet && (
+                      <li>四連環：{raceResults.highlights.quartet}</li>
+                    )}
+                    {raceResults.highlights.first4 && (
+                      <li>四寶獎：{raceResults.highlights.first4}</li>
+                    )}
+                  </ul>
+                )}
+                <div className="overflow-x-auto rounded-lg border border-emerald-200 bg-white">
+                  <table className="min-w-full text-left text-xs">
+                    <thead className="bg-emerald-50 text-emerald-800">
+                      <tr>
+                        <th className="px-3 py-2">名次</th>
+                        <th className="px-3 py-2">馬號</th>
+                        <th className="px-3 py-2">馬名</th>
+                        <th className="px-3 py-2">檔</th>
+                        <th className="px-3 py-2">獨贏</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {raceResults.entries
+                        .filter((e) => e.placing != null)
+                        .map((e) => (
+                          <tr
+                            key={e.horseNo}
+                            className="border-t border-emerald-100"
+                          >
+                            <td className="px-3 py-2 font-semibold">
+                              {e.placing}
+                            </td>
+                            <td className="px-3 py-2">{e.horseNo}</td>
+                            <td className="px-3 py-2">{e.horseName || "—"}</td>
+                            <td className="px-3 py-2">{e.draw ?? "—"}</td>
+                            <td className="px-3 py-2">
+                              {e.winOdds ?? "—"}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              <p className="mt-3 text-sm text-emerald-900">
+                資料庫暫無名次。場次已跑完請按「更新本場賽果」；未開跑則會顯示空白。
+              </p>
+            )}
+          </div>
+        )}
+
+        {raceResults?.hasResults && selectedRace?.market !== "JP" && (
+          <div className="mt-4 rounded-xl border border-violet-300 bg-violet-50/90 p-4">
+            <p className="text-sm font-semibold text-violet-950">賽後如何調參（建議流程）</p>
+            <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs text-violet-900">
+              <li>
+                <strong>賽前</strong>：跑「V3.8 全面分析」並存檔（覆盤會對比當時主推）。
+              </li>
+              <li>
+                <strong>賽後</strong>：已更新賽果 → 按下方「覆盤本場」產生建議。
+              </li>
+              <li>
+                <strong>套用</strong>：到「參數調整」按覆盤建議的快捷鈕（勿逐項拉 50+ 滑桿）。
+              </li>
+            </ol>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => handlePostRaceReview()}
+                disabled={reviewLoading || loading}
+                className="min-h-[44px] rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {reviewLoading ? "覆盤中…" : "② 覆盤本場"}
+              </button>
+              {reviewAdjustments && reviewAdjustments.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleApplyReviewParamsOneClick}
+                  disabled={applyingReviewParams || reviewLoading}
+                  className="min-h-[44px] rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {applyingReviewParams ? "套用中…" : "③ 一鍵套用參數"}
+                </button>
+              )}
+              <Link
+                href="/racing/settings"
+                className="inline-flex min-h-[44px] items-center rounded-lg border border-violet-400 bg-white px-4 py-2 text-sm font-semibold text-violet-900"
+              >
+                進階參數
+              </Link>
+              <Link
+                href={
+                  selectedRaceId
+                    ? `/racing/review?raceId=${selectedRaceId}`
+                    : "/racing/review"
+                }
+                className="inline-flex min-h-[44px] items-center rounded-lg border border-violet-300 px-4 py-2 text-sm font-medium text-violet-800"
+              >
+                完整覆盤報告
+              </Link>
+            </div>
+            {reviewSummary && (
+              <p className="mt-3 text-xs text-violet-900">{reviewSummary}</p>
+            )}
+            {applyReviewParamsNote && (
+              <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                {applyReviewParamsNote}
+              </p>
+            )}
+            {reviewAdjustments && reviewAdjustments.length > 0 && (
+              <ul className="mt-2 space-y-2 text-xs text-violet-950">
+                {reviewAdjustments
+                  .filter((a) => a.priority === "high")
+                  .slice(0, 3)
+                  .map((a, i) => (
+                    <li
+                      key={`${a.area}-${i}`}
+                      className="rounded-lg border border-violet-200 bg-white px-3 py-2"
+                    >
+                      <span className="font-semibold">{a.area}</span>：{a.suggestion}
+                    </li>
+                  ))}
+              </ul>
+            )}
+            {reviewAdjustments?.length === 0 && reviewSummary && (
+              <p className="mt-2 text-xs text-violet-800">
+                本場無高優先調整項，可維持現有參數。
+              </p>
+            )}
           </div>
         )}
 
@@ -552,11 +999,130 @@ export default function TiercePanel() {
             </div>
           )}
 
+          {result.trueMoneyHint && (
+            <div className="rounded-xl border border-cyan-300 bg-cyan-50 px-4 py-3 text-sm text-cyan-950">
+              <p className="font-semibold text-cyan-900">同步真錢</p>
+              <p className="mt-1">{result.trueMoneyHint}</p>
+            </div>
+          )}
+
+          {result.quartetDoubleBanker && (
+            <div className="rounded-xl border-2 border-emerald-400 bg-gradient-to-br from-emerald-50 to-white p-4 sm:p-5 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-bold text-emerald-950">
+                    四連環 · 雙膽方案
+                  </h3>
+                  <p className="mt-1 text-xs text-emerald-900">
+                    {result.quartetDoubleBanker.summary}
+                  </p>
+                </div>
+                <span className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white">
+                  共 {result.quartetDoubleBanker.comboCount} 注
+                </span>
+              </div>
+              <p className="mt-3 rounded-lg border border-emerald-200 bg-white px-3 py-2 font-mono text-sm font-semibold text-emerald-950">
+                {result.quartetDoubleBanker.hkjcNotation}
+              </p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {result.quartetDoubleBanker.bankers.map((b) => (
+                  <div
+                    key={b.horseNo}
+                    className="rounded-lg border border-emerald-200 bg-white/90 px-3 py-2.5"
+                  >
+                    <p className="text-xs font-semibold text-emerald-800">
+                      {b.role}
+                    </p>
+                    <p className="text-lg font-bold text-zinc-900">
+                      {b.horseNo}. {b.horseName}
+                      {b.winOdds != null ? (
+                        <span className="ml-2 text-sm font-normal text-zinc-500">
+                          {b.winOdds}倍
+                        </span>
+                      ) : null}
+                    </p>
+                    <p className="mt-0.5 text-xs text-zinc-600">{b.reason}</p>
+                    {b.remark && (
+                      <p className="mt-1 text-xs font-medium text-rose-700">
+                        {b.remark}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
+                  腳池（配對其餘兩席）
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {result.quartetDoubleBanker.legPool.map((l) => (
+                    <span
+                      key={l.horseNo}
+                      className={`rounded-full border px-3 py-1 text-sm ${
+                        l.fundDecoyLevel === "high"
+                          ? "border-rose-400 bg-rose-50 text-rose-950"
+                          : l.fundDecoyLevel === "watch"
+                            ? "border-amber-400 bg-amber-50 text-amber-950"
+                            : "border-emerald-300 bg-emerald-50 text-emerald-950"
+                      }`}
+                      title={l.reason}
+                    >
+                      {l.horseNo} {l.horseName}
+                      {l.winOdds != null ? ` (${l.winOdds})` : ""}
+                      {l.fundDecoyLevel === "high"
+                        ? " ·吸資高"
+                        : l.fundDecoyLevel === "watch"
+                          ? " ·吸資中"
+                          : ""}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <p className="mt-3 text-xs text-emerald-900">
+                副膽規則：須 A/B 級、概率 ≥ 頭膽 85%；C 級或吸資（中／高）只作腳並標註。
+              </p>
+              <p className="mt-2 text-xs text-emerald-800">
+                馬會下注：選「四連環」→ 設雙膽為上表兩匹，再勾選腳池號碼完成配對。
+              </p>
+              <div className="mt-4 overflow-x-auto">
+                <table className="min-w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-emerald-200 text-xs text-emerald-800">
+                      <th className="px-2 py-2">#</th>
+                      <th className="px-2 py-2">四連環號碼</th>
+                      <th className="px-2 py-2">建議注碼</th>
+                      <th className="px-2 py-2">說明</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.quartetDoubleBanker.tickets.map((t, i) => (
+                      <tr
+                        key={t.combination}
+                        className="border-b border-emerald-100"
+                      >
+                        <td className="px-2 py-2 text-zinc-500">{i + 1}</td>
+                        <td className="px-2 py-2 font-mono font-bold text-zinc-900">
+                          {t.combination}
+                        </td>
+                        <td className="px-2 py-2">{t.stakeAmount}</td>
+                        <td className="px-2 py-2 text-xs text-zinc-600">
+                          {t.note}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {result.comboProbabilities && (
-            <div className="rounded-xl border border-zinc-200 bg-white p-4 sm:p-5">
-              <h3 className="text-sm font-semibold text-zinc-800">
-                組合概率（Harville）與 EV
-              </h3>
+            <CollapsibleBlock
+              title="組合概率（Harville）與 EV — 進階"
+              hint="日常投注可略過"
+            >
+              <div className="sm:p-1">
+              <h3 className="sr-only">組合概率</h3>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <ProbRow
                   label="三重彩主推"
@@ -582,7 +1148,8 @@ export default function TiercePanel() {
                   ev={result.comboProbabilities.ev.winBanker}
                 />
               </div>
-            </div>
+              </div>
+            </CollapsibleBlock>
           )}
 
           <div className="grid gap-4 sm:grid-cols-3">
@@ -675,7 +1242,10 @@ export default function TiercePanel() {
           </div>
 
           {result.quartetCombos?.length > 0 && (
-            <StrategySection title="四連環（前四名）策略（$100）">
+            <CollapsibleBlock
+              title="四連環 A–F 分散策略（$100）— 進階"
+              hint="主買雙膽可只看上方綠色區"
+            >
               <StrategyTable
                 headers={["組合", "四連環", "理由", "注碼"]}
                 rows={result.quartetCombos.map((c) => [
@@ -685,12 +1255,13 @@ export default function TiercePanel() {
                   `${c.stakePct} (${c.stakeAmount})`,
                 ])}
               />
-            </StrategySection>
+            </CollapsibleBlock>
           )}
 
           {result.winPlaceStrategy && (
-            <StrategySection
-              title={`獨贏 / 位置 / 連贏 / 位置Q 策略（${result.winPlaceStrategy.budgetLabel}）`}
+            <CollapsibleBlock
+              title={`獨贏 / 位置 / 連贏 / 位置Q（${result.winPlaceStrategy.budgetLabel}）— 進階`}
+              hint="非主玩法可收合"
             >
               <div className="space-y-4 text-sm">
                 <div>
@@ -734,7 +1305,7 @@ export default function TiercePanel() {
                   </p>
                 </div>
               </div>
-            </StrategySection>
+            </CollapsibleBlock>
           )}
 
           {result.actualTierce && (
@@ -766,6 +1337,7 @@ export default function TiercePanel() {
                   <th className="px-4 py-3">評級</th>
                   <th className="px-4 py-3">概率</th>
                   <th className="px-4 py-3">跑法</th>
+                  <th className="px-4 py-3">吸資</th>
                 </tr>
               </thead>
               <tbody>
@@ -784,6 +1356,9 @@ export default function TiercePanel() {
                       {(h.adjustedProbability * 100).toFixed(1)}%
                     </td>
                     <td className="px-4 py-3">{h.runningStyle}</td>
+                    <td className="px-4 py-3 text-xs">
+                      <FundDecoyBadge decoy={h.fundDecoy} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -814,6 +1389,8 @@ export default function TiercePanel() {
           </div>
         </div>
       )}
+
+      <FundDecoyReferenceFooter fundDecoyHint={result?.fundDecoyHint} />
     </div>
   );
 }
@@ -866,6 +1443,82 @@ function GradeBadge({ grade }: { grade: string }) {
       className={`rounded px-2 py-0.5 text-xs font-semibold ${colors[grade] ?? colors.D}`}
     >
       {grade}
+    </span>
+  );
+}
+
+function FundDecoyReferenceFooter({
+  fundDecoyHint,
+}: {
+  fundDecoyHint?: string | null;
+}) {
+  return (
+    <div className="mt-8 rounded-xl border border-rose-200 bg-rose-50/50 p-4 sm:p-5 text-sm text-rose-950">
+      <h3 className="text-base font-bold text-rose-900">吸資馬說明（參考）</h3>
+      <p className="mt-2 text-xs text-rose-800">
+        以下為盤口行為啟發式提示，<strong>非</strong>馬會內部資金或操盤證據。準度依賴賽前
+        「即時追蹤」累積的獨贏／連贏快照。
+      </p>
+      {fundDecoyHint && (
+        <div className="mt-3 rounded-lg border border-rose-300 bg-white px-3 py-2">
+          <p className="text-xs font-semibold text-rose-900">本場觀察</p>
+          <p className="mt-1 text-sm text-rose-950">{fundDecoyHint}</p>
+        </div>
+      )}
+      <details className="mt-4">
+        <summary className="cursor-pointer text-xs font-semibold text-rose-900">
+          展開完整說明（標記／集群／副膽規則）
+        </summary>
+      <ul className="mt-3 list-none space-y-2 text-xs text-rose-900 sm:text-sm">
+        <li>
+          <span className="font-semibold">標記含義：</span>
+          「中」＝可能有單匹熱錢／假熱跡象；「高」＝不宜鎖四連環膽，系統會改膽或降腳並標註
+          <strong> 吸資馬</strong>。
+        </li>
+        <li>
+          <span className="font-semibold">常見訊號：</span>
+          臨場被買但<strong>不在</strong>多匹同步「被買集群」；主推頭馬有熱錢卻不在集群；開跑前最後
+          約 60 秒獨贏回升；獨贏偏熱但連贏（Q）資金熱度跟不上（WIN/Q 背離）；同廐副車搶鏡被買。
+        </li>
+        <li>
+          <span className="font-semibold">對照真錢：</span>
+          青色「同步真錢」＝被買集群與模型前排重合，較適合作四連環膽，與吸資標記相反方向。
+        </li>
+        <li>
+          <span className="font-semibold">四連環雙膽：</span>
+          副膽須 <strong>A/B 級</strong>且概率 ≥ 頭膽 <strong>85%</strong>；C/D
+          級或吸資（中／高）只作腳池（晶片標 ·吸資中／·吸資高）。高吸資不當主／副膽。
+        </li>
+        <li>
+          <span className="font-semibold">參數：</span>
+          V3.8 → 臨場被買集群區可調門檻、最後窗口秒數、四連環避吸資膽等。賽後至「賽馬覆盤」可看吸資 vs
+          集群入前四率校準。
+        </li>
+      </ul>
+      </details>
+    </div>
+  );
+}
+
+function FundDecoyBadge({
+  decoy,
+}: {
+  decoy?: import("@/types/analysis").FundDecoyAssessment;
+}) {
+  if (!decoy || decoy.level === "none") {
+    return <span className="text-zinc-400">—</span>;
+  }
+  const cls =
+    decoy.level === "high"
+      ? "bg-rose-100 text-rose-800"
+      : "bg-amber-100 text-amber-900";
+  const label = decoy.level === "high" ? "高" : "中";
+  return (
+    <span
+      className={`rounded px-2 py-0.5 font-semibold ${cls}`}
+      title={decoy.signals.join("；")}
+    >
+      {label} {decoy.score}
     </span>
   );
 }

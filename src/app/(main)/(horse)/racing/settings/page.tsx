@@ -1,5 +1,6 @@
 "use client";
 
+import ApplyRecommendedV38Button from "@/components/ApplyRecommendedV38Button";
 import V38TuningPanel, { useV38Config } from "@/components/V38TuningPanel";
 import type { AdjustmentRecommendation } from "@/types/analysis";
 import { useEffect, useState } from "react";
@@ -24,6 +25,10 @@ export default function RacingSettingsPage() {
         <p className="mt-1 text-sm text-zinc-500">
           拖動滑桿調整概率、加成與分級門檻。設定自動儲存，分析時即時套用。
         </p>
+      </div>
+
+      <div className="mb-6">
+        <ApplyRecommendedV38Button />
       </div>
 
       <V38TuningPanel
