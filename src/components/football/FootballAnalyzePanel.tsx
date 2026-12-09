@@ -8,6 +8,7 @@ import FootballFundamentalsPanel from "@/components/football/FootballFundamental
 import FootballMarketPanel from "@/components/football/FootballMarketPanel";
 import FootballPhaseCPanel from "@/components/football/FootballPhaseCPanel";
 import FootballPhaseDPanel from "@/components/football/FootballPhaseDPanel";
+import FootballAccumulatorPanel from "@/components/football/FootballAccumulatorPanel";
 import { useFbConfig } from "./useFbConfig";
 
 const CONFIDENCE_LABEL = {
@@ -92,9 +93,15 @@ export default function FootballAnalyzePanel() {
     if (!res.ok) throw new Error(data.error ?? "載入賽事失敗");
     const list = (data.matches ?? []) as FootballMatchRow[];
     setMatches(list);
-    if (!matchIdRef.current && list[0]?.id) {
-      setMatchId(list[0].id);
-    }
+    const fromUrl =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("matchId")
+        : null;
+    setMatchId((prev) => {
+      if (prev && list.some((m) => m.id === prev)) return prev;
+      if (fromUrl && list.some((m) => m.id === fromUrl)) return fromUrl;
+      return list[0]?.id ?? "";
+    });
   }, []);
 
   const runAnalyze = useCallback(
@@ -179,6 +186,8 @@ export default function FootballAnalyzePanel() {
           參數獨立於賽馬，儲存於 <code className="text-xs">hkjc_fb_config</code>。
         </p>
       </div>
+
+      <FootballAccumulatorPanel />
 
       <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">

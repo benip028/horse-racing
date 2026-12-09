@@ -110,13 +110,13 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
-export async function fetchHkjcFootballMatches(options?: {
+export async function fetchHkjcFootballMatchEntities(options?: {
   startDate?: string;
   endDate?: string;
   featuredOnly?: boolean;
-}): Promise<FootballMatchRow[]> {
+}): Promise<FootballMatch[]> {
   const api = new FootballAPI();
-  const matches = await withTimeout(
+  return withTimeout(
     api.getAllFootballMatches({
       oddsTypes: [...LIST_ODDS_TYPES],
       featuredMatchesOnly: options?.featuredOnly === true,
@@ -126,6 +126,14 @@ export async function fetchHkjcFootballMatches(options?: {
     HKJC_FB_TIMEOUT_MS,
     "馬會足球 API",
   );
+}
+
+export async function fetchHkjcFootballMatches(options?: {
+  startDate?: string;
+  endDate?: string;
+  featuredOnly?: boolean;
+}): Promise<FootballMatchRow[]> {
+  const matches = await fetchHkjcFootballMatchEntities(options);
 
   return matches
     .map(mapFootballMatchToRow)

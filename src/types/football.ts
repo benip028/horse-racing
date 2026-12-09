@@ -320,3 +320,37 @@ export interface FootballReviewResult {
   summary: string;
   analyzedAt: string | null;
 }
+
+/** 過關單腿（每場取主客和最高公平概率選項） */
+export interface FootballAccumulatorLeg {
+  matchId: string;
+  matchDate: string;
+  kickOffTime: string;
+  tournament: string;
+  homeTeam: string;
+  awayTeam: string;
+  market: "HAD";
+  selection: string;
+  selectionKey: string;
+  odds: number;
+  fairProb: number;
+  ev: number;
+}
+
+export interface FootballAccumulatorSlip {
+  fold: number;
+  label: string;
+  legs: FootballAccumulatorLeg[];
+  combinedOdds: number;
+  jointFairProb: number;
+}
+
+export interface FootballAccumulatorResult {
+  scannedAt: string;
+  bettableCount: number;
+  qualifiedCount: number;
+  /** 依公平概率排序的單場推介（最多 7 場） */
+  topLegs: FootballAccumulatorLeg[];
+  slips: FootballAccumulatorSlip[];
+  disclaimer: string;
+}

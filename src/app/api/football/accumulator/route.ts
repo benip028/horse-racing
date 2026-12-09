@@ -1,0 +1,30 @@
+import { NextRequest, NextResponse } from "next/server";
+import { buildFootballAccumulatorResult } from "@/lib/football/accumulator";
+import { fetchHkjcFootballMatchEntities } from "@/lib/football/hkjc-football";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json().catch(() => ({}));
+    const matches = await fetchHkjcFootballMatchEntities();
+    const result = buildFootballAccumulatorResult({
+      matches,
+      fbConfig: body.fbConfig,
+      accaMinFairProb:
+        typeof body.accaMinFairProb === "number"
+          ? body.accaMinFairProb
+          : undefined,
+      minFold: typeof body.minFold === "number" ? body.minFold : 3,
+      maxFold: typeof body.maxFold === "number" ? body.maxFold : 7,
+    });
+
+    return NextResponse.json(result, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "過關掃描失敗";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

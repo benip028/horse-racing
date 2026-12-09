@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import FootballReviewPanel from "@/components/football/FootballReviewPanel";
 
 export default function FootballReviewPage() {
@@ -10,7 +11,15 @@ export default function FootballReviewPage() {
         </p>
       </div>
       <section className="rounded-xl border border-violet-200 bg-violet-50/30 p-4 sm:p-6">
-        <FootballReviewPanel />
+        <Suspense
+          fallback={
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-6 text-sm text-zinc-500">
+              載入覆盤面板中…
+            </div>
+          }
+        >
+          <FootballReviewPanel />
+        </Suspense>
       </section>
     </>
   );
