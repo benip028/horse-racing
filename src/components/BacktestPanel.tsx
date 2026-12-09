@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { AdminRacingSettingsLink } from "@/components/auth/AdminRacingSettingsLink";
 import type { BacktestSummary } from "@/types/analysis";
 import {
   autoTuneFromBacktest,
@@ -169,12 +169,9 @@ export default function BacktestPanel() {
           >
             臨場追熱預設
           </button>
-          <Link
-            href="/racing/settings"
-            className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-emerald-300 bg-white px-5 py-2.5 text-sm font-medium text-emerald-900"
-          >
+          <AdminRacingSettingsLink className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-emerald-300 bg-white px-5 py-2.5 text-sm font-medium text-emerald-900">
             查看參數設定 →
-          </Link>
+          </AdminRacingSettingsLink>
         </div>
         {!canAutoTune && (
           <p className="mt-2 text-xs text-amber-800">

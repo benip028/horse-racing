@@ -7,6 +7,10 @@ import type {
 } from "@/types/analysis";
 import type { FundDecoyAggregateStats } from "@/lib/analysis/fund-decoy-stats";
 import Link from "next/link";
+import {
+  AdminRacingSettingsLink,
+  useIsAdminRacingSettingsVisible,
+} from "@/components/auth/AdminRacingSettingsLink";
 import { useSearchParams } from "next/navigation";
 import {
   applyReviewAdjustmentsToConfig,
@@ -30,6 +34,7 @@ function formatRaceLabel(r: RecentRace) {
 }
 
 export default function PostRaceReviewPanel() {
+  const { visible: adminSettingsVisible } = useIsAdminRacingSettingsVisible();
   const searchParams = useSearchParams();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -383,12 +388,9 @@ export default function PostRaceReviewPanel() {
               >
                 {applyingParams ? "套用中…" : "一鍵套用覆盤建議參數"}
               </button>
-              <Link
-                href="/racing/settings"
-                className="text-sm font-medium text-violet-800 underline"
-              >
+              <AdminRacingSettingsLink className="text-sm font-medium text-violet-800 underline">
                 進階微調
-              </Link>
+              </AdminRacingSettingsLink>
             </div>
             {applyParamsNote && (
               <p className="mb-3 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm text-violet-950">
@@ -493,13 +495,19 @@ export default function PostRaceReviewPanel() {
               <li>
                 <strong>累積 10+ 場覆盤</strong>：檢視重複出現的調整項目（如外檔、冷門）
               </li>
-              <li>
-                <strong>手動微調</strong>：到側欄「
-                <Link href="/racing/settings" className="text-violet-700 underline">
-                  參數調整
-                </Link>
-                」頁拖動滑桿
-              </li>
+              {adminSettingsVisible ? (
+                <li>
+                  <strong>手動微調</strong>（管理員）：到側欄「
+                  <AdminRacingSettingsLink className="text-violet-700 underline">
+                    參數調整
+                  </AdminRacingSettingsLink>
+                  」頁拖動滑桿
+                </li>
+              ) : (
+                <li>
+                  <strong>參數調整</strong>僅限管理員；一般會員可用本頁「一鍵套用覆盤建議」。
+                </li>
+              )}
               <li>
                 <strong>驗證</strong>：下一個賽馬日再覆盤，看前四重合率是否上升
               </li>

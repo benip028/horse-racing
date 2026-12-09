@@ -12,6 +12,7 @@ import {
   type LateOddsAdvice,
 } from "@/lib/analysis/late-odds-advice";
 import Link from "next/link";
+import { AdminRacingSettingsLink } from "@/components/auth/AdminRacingSettingsLink";
 import {
   liveRefreshCheckboxLabel,
   resolvePreRaceRefreshSec,
@@ -600,12 +601,9 @@ export default function TiercePanel() {
         <p className="text-sm text-zinc-600">
           根據 V3.8 框架，推算三重彩、四連環、獨贏、位置、連贏、位置Q 等投注策略。
         </p>
-        <Link
-          href="/racing/settings"
-          className="mt-3 inline-flex min-h-[44px] items-center rounded-xl border border-violet-300 bg-white px-4 py-2 text-sm font-medium text-violet-800 active:bg-violet-50"
-        >
+        <AdminRacingSettingsLink className="mt-3 inline-flex min-h-[44px] items-center rounded-xl border border-violet-300 bg-white px-4 py-2 text-sm font-medium text-violet-800 active:bg-violet-50">
           前往參數調整 →
-        </Link>
+        </AdminRacingSettingsLink>
 
         {selectedRace && (
           <div className="mt-3 rounded-lg border border-violet-300 bg-white px-4 py-3">
@@ -803,12 +801,9 @@ export default function TiercePanel() {
                   {applyingReviewParams ? "套用中…" : "③ 一鍵套用參數"}
                 </button>
               )}
-              <Link
-                href="/racing/settings"
-                className="inline-flex min-h-[44px] items-center rounded-lg border border-violet-400 bg-white px-4 py-2 text-sm font-semibold text-violet-900"
-              >
+              <AdminRacingSettingsLink className="inline-flex min-h-[44px] items-center rounded-lg border border-violet-400 bg-white px-4 py-2 text-sm font-semibold text-violet-900">
                 進階參數
-              </Link>
+              </AdminRacingSettingsLink>
               <Link
                 href={
                   selectedRaceId

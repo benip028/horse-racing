@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import UserMenu from "@/components/auth/UserMenu";
 import { NAV_ITEMS } from "./nav-config";
 
 function NavIcon({ name, active }: { name: string; active: boolean }) {
@@ -124,6 +125,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 );
               })}
             </nav>
+            <div className="border-t border-zinc-200 p-3">
+              <UserMenu />
+            </div>
           </aside>
         </div>
       )}
@@ -160,6 +164,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               );
             })}
           </nav>
+          <div className="border-t border-zinc-200 p-3">
+            <UserMenu />
+          </div>
         </aside>
 
         {/* Main content */}
