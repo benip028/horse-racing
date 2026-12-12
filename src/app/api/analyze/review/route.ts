@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getLatestRaceFromDb } from "@/lib/analysis/analyze-race";
 import { reviewRace } from "@/lib/analysis/post-race-review";
+import { isGuardResponse, requireApiFeature } from "@/lib/auth/api-guard";
 
 export async function POST(request: NextRequest) {
   try {
+    const member = await requireApiFeature("racing.review");
+    if (isGuardResponse(member)) return member;
+
     const body = await request.json().catch(() => ({}));
     let raceId = body.raceId as string | undefined;
 

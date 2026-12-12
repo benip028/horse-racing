@@ -1,6 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { isAuthPublicPath, isAuthRequired } from "@/lib/auth/config";
+import {
+  isApiAuthExempt,
+  isAuthPublicPath,
+  isAuthRequired,
+} from "@/lib/auth/config";
 
 export async function updateSession(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -34,6 +38,12 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const { pathname } = request.nextUrl;
+
+  if (isAuthRequired() && pathname.startsWith("/api")) {
+    if (!isApiAuthExempt(pathname) && !user) {
+      return NextResponse.json({ error: "請先登入" }, { status: 401 });
+    }
+  }
 
   if (isAuthRequired() && !isAuthPublicPath(pathname) && !pathname.startsWith("/api")) {
     if (!user) {

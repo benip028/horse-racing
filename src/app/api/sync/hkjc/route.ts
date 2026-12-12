@@ -13,6 +13,7 @@ import {
   saveRacesToDatabase,
   updateMarketSyncTime,
 } from "@/lib/racing/repository";
+import { assertSyncAuthorized } from "@/lib/auth/api-guard";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 
 export const maxDuration = 300;
@@ -29,6 +30,9 @@ function parseMode(body: Record<string, unknown>): HkjcSyncMode {
 
 export async function POST(request: NextRequest) {
   try {
+    const denied = await assertSyncAuthorized(request);
+    if (denied) return denied;
+
     const body = await request.json().catch(() => ({}));
     const mode = parseMode(body);
     const dryRun = Boolean(body.dryRun);
@@ -57,6 +61,10 @@ export async function POST(request: NextRequest) {
     }
 
     const logId = saveToDb ? await createSyncLog("HK") : null;
+    const hkToday = getHkTodayIso();
+  /** 增量只補「晚於 DB 最新日」的賽馬日；勿每次重抓已入庫的舊賽馬日（避免重複 9 場） */
+    const incrementalAlsoRefreshLatest =
+      latestDate && latestDate.slice(0, 10) === hkToday ? latestDate : null;
 
     const collectorOptions =
       mode === "bootstrap"
@@ -69,7 +77,10 @@ export async function POST(request: NextRequest) {
         : mode === "refresh-latest"
           ? {
               mode: "refresh-latest" as const,
-              refreshLatestDate: latestDate,
+              refreshLatestDate:
+                typeof body.raceDate === "string"
+                  ? body.raceDate.slice(0, 10)
+                  : latestDate,
               delayMs: 1500,
               onProgress: (msg: string) => console.log(`[HKJC Sync] ${msg}`),
             }
@@ -77,7 +88,7 @@ export async function POST(request: NextRequest) {
               mode: "incremental" as const,
               daysBack: INCREMENTAL_LOOKBACK_DAYS,
               sinceDate: latestDate,
-              alsoRefreshLatestDate: latestDate,
+              alsoRefreshLatestDate: incrementalAlsoRefreshLatest,
               delayMs: 1500,
               onProgress: (msg: string) => console.log(`[HKJC Sync] ${msg}`),
             };
@@ -109,7 +120,6 @@ export async function POST(request: NextRequest) {
 
     const { races, ...summary } = result;
 
-    const hkToday = getHkTodayIso();
     const syncedRaceDates = [
       ...new Set(
         races.map((r) => r.raceDate).filter((d): d is string => Boolean(d)),
@@ -161,7 +171,8 @@ export async function GET() {
       },
       incremental: {
         mode: "incremental",
-        description: "補新賽馬日，並刷新資料庫最新賽馬日排位表",
+        description:
+          "只補晚於資料庫最新日的賽馬日；已完場賽馬日不會重抓。臨場排位請用 refresh-latest",
         latestRaceDate: latestDate,
       },
       "refresh-latest": {

@@ -1,4 +1,5 @@
 import SyncSection from "@/components/SyncSection";
+import { hasLocalMeetingOnIsoDate } from "@/lib/collectors/hkjc";
 import { getDashboardStats } from "@/lib/racing/repository";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 import Link from "next/link";
@@ -6,6 +7,20 @@ import Link from "next/link";
 export default async function RacingHomePage() {
   const stats = await getDashboardStats();
   const supabaseReady = isSupabaseConfigured();
+  const hkToday = stats.hkToday ?? "";
+  const latestIso = stats.latestRaceDate
+    ? String(stats.latestRaceDate).slice(0, 10)
+    : null;
+  let todayLocalMeeting = false;
+  if (hkToday) {
+    try {
+      todayLocalMeeting = await hasLocalMeetingOnIsoDate(hkToday);
+    } catch {
+      todayLocalMeeting = false;
+    }
+  }
+  const todayHkRaceCount = stats.todayRaces?.length ?? 0;
+  const todayJpRaceCount = stats.todayJpRaces?.length ?? 0;
 
   return (
     <>
@@ -27,15 +42,21 @@ export default async function RacingHomePage() {
         </div>
       </div>
 
+      {latestIso && hkToday && (
+        <RaceCalendarNotice
+          hkToday={hkToday}
+          latestIso={latestIso}
+          todayLocalMeeting={todayLocalMeeting}
+          todayHkRaceCount={todayHkRaceCount}
+          todayJpRaceCount={todayJpRaceCount}
+        />
+      )}
+
       <section className="mb-6 grid gap-3 sm:grid-cols-3 sm:gap-4">
         <OverviewCard
-          title="最新賽馬日"
-          value={
-            stats.latestRaceDate
-              ? String(stats.latestRaceDate).slice(0, 10)
-              : "尚未同步"
-          }
-          subtitle="賽馬日≠每日曆日；臨場以排位表為準。首頁「更新最新賽事」可補今日沙田／谷草"
+          title="最新本地賽馬日"
+          value={latestIso ?? "尚未同步"}
+          subtitle={`香港曆今日 ${hkToday || "—"}。此欄為資料庫最近一個沙田／谷草賽馬日，不是今日日期`}
         />
         <OverviewCard
           title="已收錄賽事"
@@ -132,6 +153,63 @@ export default async function RacingHomePage() {
       </section>
     </>
   );
+}
+
+function RaceCalendarNotice({
+  hkToday,
+  latestIso,
+  todayLocalMeeting,
+  todayHkRaceCount,
+  todayJpRaceCount,
+}: {
+  hkToday: string;
+  latestIso: string;
+  todayLocalMeeting: boolean;
+  todayHkRaceCount: number;
+  todayJpRaceCount: number;
+}) {
+  if (latestIso >= hkToday && todayHkRaceCount > 0) {
+    return (
+      <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-950">
+        已收錄今日（{hkToday}）本地賽事 {todayHkRaceCount} 場；臨場賠率請用「刷新本賽馬日排位」。
+      </div>
+    );
+  }
+
+  if (
+    latestIso < hkToday &&
+    !todayLocalMeeting &&
+    todayHkRaceCount === 0
+  ) {
+    return (
+      <div className="mb-4 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950">
+        <strong>為何仍顯示 {latestIso}？</strong> 馬會在{" "}
+        <strong>{hkToday}</strong>（今日曆）<strong>沒有沙田／谷草賽事</strong>
+        ，所以「最新本地賽馬日」仍是上一個賽馬日 {latestIso}（例如跑馬地），
+        <strong>不是同步失敗</strong>。下一個本地賽馬日出現時，按「更新最新賽事」即可。
+        {todayJpRaceCount > 0 ? (
+          <span className="mt-1 block">
+            資料庫已有今日日本轉播 {todayJpRaceCount} 場，請至「專業分析」選 JP 場次。
+          </span>
+        ) : (
+          <span className="mt-1 block">
+            若今日為<strong>日本 S1 等海外轉播</strong>，請在下方按「海外轉播（日本）」同步。
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  if (todayLocalMeeting && todayHkRaceCount === 0 && latestIso < hkToday) {
+    return (
+      <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+        馬會顯示今日（{hkToday}）有本地賽事，但資料庫仍停在 {latestIso}。請按下方
+        <strong>「更新最新賽事」</strong>或橘色區「強制抓取 {hkToday} 排位」。
+      </div>
+    );
+  }
+
+  return null;
 }
 
 function OverviewCard({

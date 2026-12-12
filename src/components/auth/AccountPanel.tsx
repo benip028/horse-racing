@@ -90,6 +90,18 @@ export default function AccountPanel() {
 
   return (
     <div className="space-y-6">
+      {plan === "admin" && (
+        <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-semibold">管理員</p>
+          <p className="mt-1">
+            可於{" "}
+            <a href="/admin/members" className="font-semibold underline">
+              會員管理
+            </a>{" "}
+            新增／編輯會員、調整方案與單項功能權限。
+          </p>
+        </section>
+      )}
       <section className="rounded-xl border border-zinc-200 bg-white p-6">
         <p className="text-xs font-semibold uppercase text-zinc-500">會員等級</p>
         <p className="mt-2 text-2xl font-bold text-emerald-800">

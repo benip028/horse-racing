@@ -17,8 +17,17 @@ export const AUTH_PUBLIC_PREFIXES = [
   "/auth/",
 ] as const;
 
+/** 啟用登入時仍不檢查 session 的 API（登出等） */
+export const API_AUTH_EXEMPT = ["/api/auth/signout"] as const;
+
 export function isAuthPublicPath(pathname: string): boolean {
   return AUTH_PUBLIC_PREFIXES.some(
     (p) => pathname === p.replace(/\/$/, "") || pathname.startsWith(p),
+  );
+}
+
+export function isApiAuthExempt(pathname: string): boolean {
+  return API_AUTH_EXEMPT.some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`),
   );
 }

@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildFootballAccumulatorResult } from "@/lib/football/accumulator";
 import { fetchHkjcFootballMatchEntities } from "@/lib/football/hkjc-football";
+import { isGuardResponse, requireApiFeature } from "@/lib/auth/api-guard";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
   try {
+    const member = await requireApiFeature("football.analyze");
+    if (isGuardResponse(member)) return member;
+
     const body = await request.json().catch(() => ({}));
     const matches = await fetchHkjcFootballMatchEntities();
     const result = buildFootballAccumulatorResult({

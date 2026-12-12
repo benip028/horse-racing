@@ -1,12 +1,17 @@
 import { redirect } from "next/navigation";
 import { isSupabaseAuthConfigured } from "@/lib/auth/config";
 import { parseMemberPlan, type MemberPlan } from "@/lib/auth/membership";
+import {
+  parseProfilePermissions,
+  type ProfilePermissions,
+} from "@/lib/auth/permissions";
 import { createAuthServerClient } from "@/lib/supabase/server-auth";
 
 export type CurrentMember = {
   userId: string;
   email: string | undefined;
   plan: MemberPlan;
+  permissions: ProfilePermissions;
 };
 
 export async function getCurrentMember(): Promise<CurrentMember | null> {
@@ -22,7 +27,7 @@ export async function getCurrentMember(): Promise<CurrentMember | null> {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("plan")
+    .select("plan, permissions")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -30,6 +35,7 @@ export async function getCurrentMember(): Promise<CurrentMember | null> {
     userId: user.id,
     email: user.email,
     plan: parseMemberPlan(profile?.plan as string | undefined),
+    permissions: parseProfilePermissions(profile?.permissions),
   };
 }
 

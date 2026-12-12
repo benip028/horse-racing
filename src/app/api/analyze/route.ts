@@ -8,12 +8,16 @@ import { generateAiNarrative, saveAnalysis } from "@/lib/analysis/deepseek";
 import { mergeV38Config } from "@/lib/analysis/v38-config";
 import { fetchRacecard } from "@/lib/collectors/hkjc/racecard";
 import type { HkjcVenue } from "@/lib/collectors/hkjc/parser";
+import { isGuardResponse, requireApiFeature } from "@/lib/auth/api-guard";
 
 export const maxDuration = 120;
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   try {
+    const member = await requireApiFeature("racing.analyze");
+    if (isGuardResponse(member)) return member;
+
     const body = await request.json().catch(() => ({}));
     const v38Config = mergeV38Config(body.v38Config);
     const useAi = body.useAi !== false;

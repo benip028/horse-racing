@@ -174,7 +174,10 @@ export default function SyncPanel() {
     }
   }
 
-  async function handleSync(mode: "bootstrap" | "incremental" | "refresh-latest") {
+  async function handleSync(
+    mode: "bootstrap" | "incremental" | "refresh-latest",
+    options?: { raceDate?: string },
+  ) {
     setLoading(mode);
     setError(null);
     setResult(null);
@@ -184,14 +187,18 @@ export default function SyncPanel() {
         ? "初次匯入歷史資料中（約 3 個月），請勿關閉頁面..."
         : mode === "refresh-latest"
           ? "正在刷新本賽馬日完整排位表..."
-          : "正在增量更新最新賽事資料（含刷新最新賽馬日排位）...",
+          : "正在補抓新賽馬日（不重複抓取已入庫賽馬日）...",
     );
 
     try {
       const res = await fetch("/api/sync/hkjc", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode, saveToDb: true }),
+        body: JSON.stringify({
+          mode,
+          saveToDb: true,
+          ...(options?.raceDate ? { raceDate: options.raceDate } : {}),
+        }),
       });
 
       const data = await res.json();
@@ -344,7 +351,7 @@ export default function SyncPanel() {
 
       {incrementalLocked && !isBusy && (
         <p className="text-sm text-zinc-500">
-          增量已對齊最近賽馬日，「更新最新賽事」已停用。臨場請用「刷新本賽馬日排位」更新賠率。
+          增量已對齊最近賽馬日，「更新最新賽事」已停用。已完場賽馬日不會重抓；臨場請用「刷新本賽馬日排位」。
         </p>
       )}
 
@@ -365,10 +372,21 @@ export default function SyncPanel() {
         stats.latestRaceDate.slice(0, 10) < stats.hkToday &&
         (stats.todayRaces?.length ?? 0) === 0 && (
           <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-            馬會今日（{stats.hkToday}）有賽事，但資料庫仍停在{" "}
-            {stats.latestRaceDate.slice(0, 10)}。請按上方{" "}
+            香港今日為 <strong>{stats.hkToday}</strong>，資料庫最近賽馬日仍為{" "}
+            {stats.latestRaceDate.slice(0, 10)}。請先按{" "}
             <strong>「更新最新賽事」</strong>
-            （約 1–3 分鐘，請勿重複連按）；完成後分析頁才會出現跑馬地／沙田今日場次。
+            ；若仍無今日場次，可能馬會尚未開排位或今日為<strong>海外轉播</strong>
+            （請用下方日本同步，預設抓今日）。
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() =>
+                handleSync("refresh-latest", { raceDate: stats.hkToday })
+              }
+              className="mt-2 block w-full rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+            >
+              強制抓取 {stats.hkToday} 排位（GraphQL）
+            </button>
           </div>
         )}
 
@@ -401,7 +419,7 @@ export default function SyncPanel() {
               ? "（只重抓最新賽馬日，預計 1–3 分鐘）"
               : loading === "backfill-names"
                 ? "（重刷所有英文馬名為中文，預計 5–15 分鐘）"
-                : "（補新日 + 刷新最新排位，預計 2–10 分鐘）"}
+                : "（只補新賽馬日；臨場排位另按「刷新本賽馬日」，預計 1–5 分鐘）"}
         </p>
       )}
 

@@ -7,6 +7,7 @@ import {
   saveRacesToDatabase,
   updateMarketSyncTime,
 } from "@/lib/racing/repository";
+import { assertSyncAuthorized } from "@/lib/auth/api-guard";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 
 export const maxDuration = 120;
@@ -18,6 +19,9 @@ function hkTodayIso(): string {
 
 export async function POST(request: NextRequest) {
   try {
+    const denied = await assertSyncAuthorized(request);
+    if (denied) return denied;
+
     const body = await request.json().catch(() => ({}));
     const raceDate =
       typeof body.raceDate === "string" ? body.raceDate : hkTodayIso();

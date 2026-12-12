@@ -9,6 +9,10 @@ import FootballMarketPanel from "@/components/football/FootballMarketPanel";
 import FootballPhaseCPanel from "@/components/football/FootballPhaseCPanel";
 import FootballPhaseDPanel from "@/components/football/FootballPhaseDPanel";
 import FootballAccumulatorPanel from "@/components/football/FootballAccumulatorPanel";
+import {
+  AdminSettingsLink,
+  useIsAdminSettingsVisible,
+} from "@/components/auth/AdminSettingsLink";
 import { useFbConfig } from "./useFbConfig";
 
 const CONFIDENCE_LABEL = {
@@ -71,6 +75,7 @@ function MarketTable({
 
 export default function FootballAnalyzePanel() {
   const [fbConfig] = useFbConfig();
+  const { visible: adminSettingsVisible } = useIsAdminSettingsVisible();
   const [matches, setMatches] = useState<FootballMatchRow[]>([]);
   const [matchId, setMatchId] = useState("");
   const [result, setResult] = useState<FootballAnalysisResult | null>(null);
@@ -250,11 +255,20 @@ export default function FootballAnalyzePanel() {
               執行「批次覆盤」與「依回測自動調參」。
             </li>
             <li>
-              微調門檻可至{" "}
-              <Link href="/football/settings" className="font-semibold underline">
-                參數調整
-              </Link>
-              。
+              {adminSettingsVisible ? (
+                <>
+                  微調門檻可至{" "}
+                  <AdminSettingsLink
+                    href="/football/settings"
+                    className="font-semibold underline"
+                  >
+                    參數調整
+                  </AdminSettingsLink>
+                  。
+                </>
+              ) : (
+                <>參數調整僅限管理員；一般會員可用覆盤與報告頁的調參建議。</>
+              )}
             </li>
           </ol>
         </div>

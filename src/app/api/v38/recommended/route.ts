@@ -5,9 +5,12 @@ import {
   diffFromDefault,
 } from "@/lib/analysis/recommended-v38";
 import { diffV38Config } from "@/lib/analysis/v38-tune-history";
+import { isGuardResponse, requireApiFeature } from "@/lib/auth/api-guard";
 
 export async function GET() {
   try {
+    const member = await requireApiFeature("racing.settings");
+    if (isGuardResponse(member)) return member;
     const report = await runBacktestReport();
     const seeded = buildRecommendedV38Config(null).config;
     const { config, baseLabel } = buildRecommendedV38Config(report);

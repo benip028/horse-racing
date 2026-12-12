@@ -4,9 +4,13 @@ import {
   getOddsSnapshotHistory,
   refreshLiveOdds,
 } from "@/lib/analysis/odds-service";
+import { isGuardResponse, requireApiFeature } from "@/lib/auth/api-guard";
 
 export async function POST(request: NextRequest) {
   try {
+    const member = await requireApiFeature("racing.analyze");
+    if (isGuardResponse(member)) return member;
+
     const body = await request.json().catch(() => ({}));
     const raceId = body.raceId as string | undefined;
 

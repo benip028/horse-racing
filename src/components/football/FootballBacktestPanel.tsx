@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { AdminSettingsLink } from "@/components/auth/AdminSettingsLink";
 import {
   applyFbTuningHints,
   type FbTuningHint,
@@ -158,12 +159,12 @@ export default function FootballBacktestPanel() {
             {tuning ? "調參中…" : "套用回測調參建議"}
           </button>
         )}
-        <Link
+        <AdminSettingsLink
           href="/football/settings"
           className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-medium text-sky-900"
         >
           足球參數 →
-        </Link>
+        </AdminSettingsLink>
       </div>
 
       {message && (

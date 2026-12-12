@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runChineseNameBackfillWithLog } from "@/lib/racing/backfill-chinese-names";
+import { requireApiAdmin, isGuardResponse } from "@/lib/auth/api-guard";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 
 export const maxDuration = 300;
@@ -7,6 +8,9 @@ export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   try {
+    const admin = await requireApiAdmin();
+    if (isGuardResponse(admin)) return admin;
+
     if (!isSupabaseConfigured()) {
       return NextResponse.json(
         { error: "Supabase 未設定，無法重刷馬名" },

@@ -2,12 +2,17 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import {
+  AdminSettingsLink,
+  useIsAdminSettingsVisible,
+} from "@/components/auth/AdminSettingsLink";
 import { formatFootballMatchSelectLabel } from "@/lib/football/match-label";
 import type { FootballAccumulatorResult } from "@/types/football";
 import { useFbConfig } from "./useFbConfig";
 
 export default function FootballAccumulatorPanel() {
   const [fbConfig] = useFbConfig();
+  const { visible: adminSettingsVisible } = useIsAdminSettingsVisible();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<FootballAccumulatorResult | null>(null);
@@ -102,11 +107,21 @@ export default function FootballAccumulatorPanel() {
 
           {data.topLegs.length === 0 ? (
             <p className="text-sm text-amber-950">
-              沒有達標場次；可略調低「最低公平%」或至
-              <Link href="/football/settings" className="mx-1 underline">
-                足球參數
-              </Link>
-              調整最高賠率等門檻。
+              沒有達標場次；可略調低「最低公平%」。
+              {adminSettingsVisible ? (
+                <>
+                  或至
+                  <AdminSettingsLink
+                    href="/football/settings"
+                    className="mx-1 underline"
+                  >
+                    足球參數
+                  </AdminSettingsLink>
+                  調整最高賠率等門檻。
+                </>
+              ) : (
+                <> 細項門檻調整僅管理員。</>
+              )}
             </p>
           ) : (
             <>

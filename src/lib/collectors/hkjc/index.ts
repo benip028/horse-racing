@@ -165,6 +165,13 @@ async function discoverActiveVenues(
   if (sinceDate) {
     dates = dates.filter((d) => hkjcDateToIso(d) > sinceDate);
     if (dates.length === 0) {
+      const hkToday = getHkTodayIso();
+      if (hkToday > sinceDate) {
+        onProgress?.(
+          `馬會下拉未列出晚於 ${sinceDate} 的日期，改查今日 ${hkToday} GraphQL…`,
+        );
+        return discoverVenuesForDate(hkToday, onProgress);
+      }
       onProgress?.(`資料庫已至 ${sinceDate}，無更新的賽馬日`);
       return [];
     }
@@ -189,15 +196,29 @@ async function discoverActiveVenues(
   const isFastScan = maxDates === 1 || sinceDate;
 
   for (const date of dates) {
+    const foundForDate: Array<{ date: string; venue: HkjcVenue }> = [];
     for (const venue of VENUES) {
       await sleep(isFastScan ? 300 : 600);
       try {
         if (await venueHasMeeting(date, venue)) {
-          activeVenues.push({ date, venue });
+          foundForDate.push({ date, venue });
           onProgress?.(`發現賽馬日: ${date} ${venue}`);
         }
       } catch {
         // skip unavailable venue for this date
+      }
+    }
+    if (foundForDate.length === 0) {
+      const iso = hkjcDateToIso(date);
+      onProgress?.(`${date} 賽果頁未開，改查 GraphQL／排位表…`);
+      const fallback = await discoverVenuesForDate(iso, onProgress);
+      foundForDate.push(...fallback);
+    }
+    for (const v of foundForDate) {
+      if (
+        !activeVenues.some((a) => a.date === v.date && a.venue === v.venue)
+      ) {
+        activeVenues.push(v);
       }
     }
   }
@@ -289,11 +310,22 @@ export async function collectHkjcRaces(
     });
 
     if (alsoRefreshLatestDate) {
-      onProgress?.(`一併刷新賽馬日 ${alsoRefreshLatestDate} 排位表...`);
-      const refreshVenues = await discoverVenuesForDate(
-        alsoRefreshLatestDate,
-        onProgress,
+      const refreshIso = alsoRefreshLatestDate.slice(0, 10);
+      const alreadyHasRefresh = activeVenues.some(
+        (v) => hkjcDateToIso(v.date) === refreshIso,
       );
+      if (alreadyHasRefresh) {
+        onProgress?.(
+          `賽馬日 ${alsoRefreshLatestDate} 已在本次增量清單，略過重複刷新`,
+        );
+      } else {
+        onProgress?.(
+          `今日賽馬日：刷新 ${alsoRefreshLatestDate} 排位表（僅在 DB 最新日=今日時）...`,
+        );
+      }
+      const refreshVenues = alreadyHasRefresh
+        ? []
+        : await discoverVenuesForDate(alsoRefreshLatestDate, onProgress);
       for (const v of refreshVenues) {
         if (
           !activeVenues.some((a) => a.date === v.date && a.venue === v.venue)
@@ -303,14 +335,27 @@ export async function collectHkjcRaces(
       }
     }
 
-    if (activeVenues.length === 0 && sinceDate) {
+    if (sinceDate) {
       const hkToday = getHkTodayIso();
       if (hkToday > sinceDate) {
-        onProgress?.(
-          `增量未掃到新日，改直接檢查今日香港賽馬日 ${hkToday}…`,
+        const hasToday = activeVenues.some(
+          (v) => hkjcDateToIso(v.date) === hkToday,
         );
-        const todayVenues = await discoverVenuesForDate(hkToday, onProgress);
-        activeVenues.push(...todayVenues);
+        if (!hasToday) {
+          onProgress?.(
+            `增量尚未包含今日 ${hkToday}，改以 GraphQL 補抓…`,
+          );
+          const todayVenues = await discoverVenuesForDate(hkToday, onProgress);
+          for (const v of todayVenues) {
+            if (
+              !activeVenues.some(
+                (a) => a.date === v.date && a.venue === v.venue,
+              )
+            ) {
+              activeVenues.push(v);
+            }
+          }
+        }
       }
     }
   }
@@ -379,13 +424,16 @@ export async function runHkjcSync(
 
   let message: string | undefined;
   if (upToDate && races.length === 0) {
-    message = "資料庫已是最新，無需更新";
+    message =
+      syncMode === "incremental"
+        ? "無新賽馬日，已略過重複抓取"
+        : "資料庫已是最新，無需更新";
   } else if (syncMode === "bootstrap") {
     message = `初次匯入完成，共 ${races.length} 場`;
   } else if (syncMode === "refresh-latest") {
     message = `本賽馬日刷新完成，共 ${races.length} 場（排位表）`;
   } else {
-    message = `增量更新完成，新增 ${races.length} 場`;
+    message = `增量更新完成，寫入 ${races.length} 場（僅新賽馬日或今日排位）`;
   }
 
   return {

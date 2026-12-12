@@ -76,9 +76,18 @@ export default function UserMenu() {
 
   const label = me.profile?.displayName ?? me.user.email ?? "會員";
   const plan = me.profile?.plan ?? "free";
+  const isAdmin = plan === "admin";
 
   return (
     <div className="mt-4 border-t border-zinc-200 pt-4">
+      {isAdmin && (
+        <Link
+          href="/admin/members"
+          className="mb-2 block rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-semibold text-amber-900"
+        >
+          會員管理
+        </Link>
+      )}
       <Link
         href="/account"
         className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-zinc-100"

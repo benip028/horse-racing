@@ -7,12 +7,16 @@ import {
 } from "@/lib/football/repository";
 import { reviewFootballMatch } from "@/lib/football/review-football";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
+import { isGuardResponse, requireApiFeature } from "@/lib/auth/api-guard";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
   try {
+    const member = await requireApiFeature("football.review");
+    if (isGuardResponse(member)) return member;
+
     const body = await request.json().catch(() => ({}));
     const matchId = body.matchId as string | undefined;
     if (!matchId) {

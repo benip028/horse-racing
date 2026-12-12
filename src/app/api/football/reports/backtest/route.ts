@@ -12,10 +12,13 @@ import {
   listFootballReviewPayloads,
 } from "@/lib/football/repository";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
+import { isGuardResponse, requireApiFeature } from "@/lib/auth/api-guard";
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
 export async function GET() {
+  const member = await requireApiFeature("football.reports");
+  if (isGuardResponse(member)) return member;
   const configured = isSupabaseConfigured();
   if (!configured) {
     return NextResponse.json(
@@ -47,6 +50,9 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
+    const member = await requireApiFeature("football.reports");
+    if (isGuardResponse(member)) return member;
+
     if (!isSupabaseConfigured()) {
       return NextResponse.json(
         { error: "Supabase 未設定" },
