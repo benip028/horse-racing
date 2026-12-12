@@ -4,6 +4,7 @@ import type {
   RaceAnalysisResult,
   RaceCardRace,
 } from "@/types/analysis";
+import { isOverseasMarket } from "@/lib/collectors/hkjc/meeting-venue";
 import { parseRunsFromCard } from "@/lib/collectors/hkjc/racecard";
 import {
   getDistanceClass,
@@ -565,7 +566,7 @@ export async function analyzeFromDatabaseRace(
 
   if (!race) return null;
 
-  const isOverseas = race.market === "JP";
+  const isOverseas = isOverseasMarket(race.market);
   const effectiveV38 = isOverseas
     ? mergeOverseasV38Config(v38ConfigPartial)
     : v38ConfigPartial;

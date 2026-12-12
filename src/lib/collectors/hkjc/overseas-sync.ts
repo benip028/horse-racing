@@ -22,9 +22,11 @@ export interface OverseasSyncOptions {
 }
 
 export interface OverseasSyncResult {
+  /** 寫入 DB 的 market 代碼（現階段海外轉播統一用 JP bucket） */
   market: "JP";
   races: CanonicalRace[];
   errors: string[];
+  venueCodesSynced: string[];
 }
 
 function hkTodayIso(): string {
@@ -37,6 +39,7 @@ export async function runOverseasSync(
   const isoDate = options.raceDate ?? hkTodayIso();
   const errors: string[] = [];
   const races: CanonicalRace[] = [];
+  const venueCodesSynced: string[] = [];
   const progress = options.onProgress ?? (() => {});
 
   let targets: Array<{ date: string; venueCode: string }> = [];
@@ -49,7 +52,9 @@ export async function runOverseasSync(
       .filter((m) => m.date === isoDate && isOverseasVenueCode(m.venueCode))
       .map((m) => ({ date: m.date, venueCode: m.venueCode }));
     if (targets.length === 0) {
-      targets = [{ date: isoDate, venueCode: "S1" }];
+      errors.push(
+        `香港曆 ${isoDate}：馬會未列出海外轉播會場（可能今日無轉播或排位尚未公佈）`,
+      );
     }
   }
 
@@ -93,6 +98,9 @@ export async function runOverseasSync(
       progress(
         `已解析 ${meeting.venueCode} ${meeting.country?.namech ?? ""} ${meeting.races.length} 場`,
       );
+      if (!venueCodesSynced.includes(t.venueCode)) {
+        venueCodesSynced.push(t.venueCode);
+      }
     } catch (e) {
       errors.push(
         `${t.venueCode}: ${e instanceof Error ? e.message : String(e)}`,
@@ -100,5 +108,5 @@ export async function runOverseasSync(
     }
   }
 
-  return { market: "JP", races, errors };
+  return { market: "JP", races, errors, venueCodesSynced };
 }

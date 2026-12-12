@@ -20,7 +20,8 @@ export default async function RacingHomePage() {
     }
   }
   const todayHkRaceCount = stats.todayRaces?.length ?? 0;
-  const todayJpRaceCount = stats.todayJpRaces?.length ?? 0;
+  const todayOverseasRaceCount =
+    stats.todayOverseasRaces?.length ?? stats.todayJpRaces?.length ?? 0;
 
   return (
     <>
@@ -48,7 +49,7 @@ export default async function RacingHomePage() {
           latestIso={latestIso}
           todayLocalMeeting={todayLocalMeeting}
           todayHkRaceCount={todayHkRaceCount}
-          todayJpRaceCount={todayJpRaceCount}
+          todayOverseasRaceCount={todayOverseasRaceCount}
         />
       )}
 
@@ -160,13 +161,13 @@ function RaceCalendarNotice({
   latestIso,
   todayLocalMeeting,
   todayHkRaceCount,
-  todayJpRaceCount,
+  todayOverseasRaceCount,
 }: {
   hkToday: string;
   latestIso: string;
   todayLocalMeeting: boolean;
   todayHkRaceCount: number;
-  todayJpRaceCount: number;
+  todayOverseasRaceCount: number;
 }) {
   if (latestIso >= hkToday && todayHkRaceCount > 0) {
     return (
@@ -187,13 +188,13 @@ function RaceCalendarNotice({
         <strong>{hkToday}</strong>（今日曆）<strong>沒有沙田／谷草賽事</strong>
         ，所以「最新本地賽馬日」仍是上一個賽馬日 {latestIso}（例如跑馬地），
         <strong>不是同步失敗</strong>。下一個本地賽馬日出現時，按「更新最新賽事」即可。
-        {todayJpRaceCount > 0 ? (
+        {todayOverseasRaceCount > 0 ? (
           <span className="mt-1 block">
-            資料庫已有今日日本轉播 {todayJpRaceCount} 場，請至「專業分析」選 JP 場次。
+            資料庫已有今日海外轉播 {todayOverseasRaceCount} 場，請至「專業分析」選海外場次。
           </span>
         ) : (
           <span className="mt-1 block">
-            若今日為<strong>日本 S1 等海外轉播</strong>，請在下方按「海外轉播（日本）」同步。
+            若今日為<strong>海外轉播賽馬日</strong>，請在下方按「同步今日海外轉播」。
           </span>
         )}
       </div>

@@ -362,6 +362,33 @@ export default function FootballAnalyzePanel() {
 
           <FootballMarketPanel key={`${matchId}-${marketKey}`} matchId={matchId} />
 
+          {result.meta && (
+            <div
+              className={`rounded-xl border p-4 text-sm ${
+                result.meta.skipReason
+                  ? "border-amber-300 bg-amber-50 text-amber-950"
+                  : result.meta.confidence === "high"
+                    ? "border-emerald-300 bg-emerald-50/80 text-emerald-950"
+                    : "border-sky-200 bg-sky-50/80 text-sky-950"
+              }`}
+            >
+              <p className="font-semibold">
+                聯賽分級：{result.meta.leagueTierLabel} · 信心{" "}
+                {result.meta.confidence === "skip"
+                  ? "略過 HAD"
+                  : result.meta.confidence}
+                {result.meta.hadPickSource !== "none" &&
+                  ` · 主客和來源：${result.meta.hadPickSource === "fused" ? "融合模型" : "盤口"}`}
+              </p>
+              {result.meta.skipReason && (
+                <p className="mt-1 text-xs">
+                  不建議主客和：{result.meta.skipReason}
+                  {!result.meta.marketModelAgree && "（盤口與模型熱門不一致）"}
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-5">
             <p className="text-xs font-semibold uppercase text-emerald-800">
               分析摘要

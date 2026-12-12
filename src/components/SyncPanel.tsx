@@ -65,6 +65,7 @@ interface DashboardStats {
     distance_m: number | null;
     going: string | null;
   }>;
+  todayOverseasRaces?: DashboardStats["todayRaces"];
   todayJpRaces?: DashboardStats["todayRaces"];
 }
 
@@ -77,7 +78,7 @@ export default function SyncPanel() {
     | "incremental"
     | "refresh-latest"
     | "backfill-names"
-    | "overseas-jp"
+    | "overseas"
     | null
   >(null);
   const [overseasResult, setOverseasResult] = useState<{
@@ -149,17 +150,17 @@ export default function SyncPanel() {
     }
   }
 
-  async function handleOverseasJp() {
-    setLoading("overseas-jp");
+  async function handleOverseasSync() {
+    setLoading("overseas");
     setError(null);
     setOverseasResult(null);
-    setProgress("正在同步馬會海外轉播（日本 S1）排位與賠率…");
+    setProgress("正在同步當日所有海外轉播（依馬會會場列表）…");
 
     try {
       const res = await fetch("/api/sync/overseas", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ venueCode: "S1", saveToDb: true }),
+        body: JSON.stringify({ saveToDb: true }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "海外同步失敗");
@@ -303,34 +304,41 @@ export default function SyncPanel() {
       </div>
 
       <section className="rounded-xl border border-indigo-200 bg-indigo-50/80 p-4">
-        <h3 className="text-sm font-semibold text-indigo-950">海外轉播（日本）</h3>
+        <h3 className="text-sm font-semibold text-indigo-950">海外轉播賽事</h3>
         <p className="mt-1 text-xs text-indigo-900">
-          與 bet.hkjc 同日 S1 日本冠軍盃等；Phase A 含排位、獨贏賠率，可至「專業分析」選日本場。
+          一次同步當日馬會列出的<strong>所有海外會場</strong>（日本 S1、其他國家轉播等），與
+          bet.hkjc 海外賽一致；可至「專業分析」下拉選海外場次。
         </p>
         <button
           type="button"
-          onClick={() => handleOverseasJp()}
+          onClick={() => handleOverseasSync()}
           disabled={isBusy}
           className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3.5 text-sm font-semibold text-white disabled:opacity-60"
         >
-          {loading === "overseas-jp" ? (
+          {loading === "overseas" ? (
             <>
               <span className="inline-block h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-              同步日本賽事中…
+              同步海外賽事中…
             </>
           ) : (
-            <>同步今日日本轉播（S1）</>
+            <>同步今日海外轉播</>
           )}
         </button>
         {overseasResult?.message && (
           <p className="mt-2 text-sm text-indigo-900">{overseasResult.message}</p>
         )}
-        {(stats?.todayJpRaces?.length ?? 0) > 0 && (
-          <p className="mt-2 text-xs text-indigo-800">
-            今日已載入 {stats!.todayJpRaces!.length} 場日本賽（
-            {stats!.todayJpRaces![0]?.venue}）
-          </p>
-        )}
+        {(() => {
+          const overseas =
+            stats?.todayOverseasRaces ?? stats?.todayJpRaces ?? [];
+          if (overseas.length === 0) return null;
+          const venues = [...new Set(overseas.map((r) => r.venue))].slice(0, 3);
+          return (
+            <p className="mt-2 text-xs text-indigo-800">
+              今日已載入 {overseas.length} 場海外賽
+              {venues.length > 0 ? `（${venues.join("；")}）` : ""}
+            </p>
+          );
+        })()}
       </section>
 
       <button
@@ -376,7 +384,7 @@ export default function SyncPanel() {
             {stats.latestRaceDate.slice(0, 10)}。請先按{" "}
             <strong>「更新最新賽事」</strong>
             ；若仍無今日場次，可能馬會尚未開排位或今日為<strong>海外轉播</strong>
-            （請用下方日本同步，預設抓今日）。
+            （請用下方「同步今日海外轉播」）。
             <button
               type="button"
               disabled={isBusy}

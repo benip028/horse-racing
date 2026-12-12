@@ -23,6 +23,16 @@ export interface FbConfig {
   formBlendMax: number;
   /** 貝葉斯融合：市場 HAD 公平概率權重（其餘為 Dixon–Coles HAD） */
   bayesianMarketWeight: number;
+  /** 1=主推 HAD 使用 Phase C 融合概率（樣本足夠時） */
+  useFusedHadForPrimary: number;
+  /** 主／客近況各至少幾場才推 HAD */
+  minFormSamplesPerVenue: number;
+  /** 融合 HAD 最高與次高至少差多少才推 */
+  fusedHadMinEdge: number;
+  /** 盤口與融合熱門相反時，融合峰值至少多少才視為衝突略過 */
+  marketModelConflictMinPeak: number;
+  /** 主客和 overround 上限（1.08 = 8%） */
+  hadOverroundMax: number;
 }
 
 export const DEFAULT_FB_CONFIG: FbConfig = {
@@ -40,6 +50,11 @@ export const DEFAULT_FB_CONFIG: FbConfig = {
   dcRho: -0.13,
   formBlendMax: 0.45,
   bayesianMarketWeight: 0.52,
+  useFusedHadForPrimary: 1,
+  minFormSamplesPerVenue: 3,
+  fusedHadMinEdge: 0.07,
+  marketModelConflictMinPeak: 0.32,
+  hadOverroundMax: 1.11,
 };
 
 export const FB_CONFIG_STORAGE_KEY = "hkjc_fb_config";
@@ -184,5 +199,45 @@ export const FB_PARAM_META: Array<{
     max: 0.8,
     step: 0.02,
     hint: "融合 HAD：市場公平% vs Dixon–Coles 模型",
+  },
+  {
+    key: "useFusedHadForPrimary",
+    label: "主推對齊融合 HAD",
+    min: 0,
+    max: 1,
+    step: 1,
+    hint: "1=樣本足夠時用 Phase C 融合定主客和主推",
+  },
+  {
+    key: "minFormSamplesPerVenue",
+    label: "HAD 最少戰績場數",
+    min: 2,
+    max: 8,
+    step: 1,
+    hint: "主隊主場＋客隊客場各至少幾場",
+  },
+  {
+    key: "fusedHadMinEdge",
+    label: "融合 HAD 最小差距",
+    min: 0.04,
+    max: 0.15,
+    step: 0.01,
+    hint: "融合方向最高與次高概率差",
+  },
+  {
+    key: "marketModelConflictMinPeak",
+    label: "盤模衝突峰值",
+    min: 0.28,
+    max: 0.45,
+    step: 0.01,
+    hint: "盤口與融合熱門相反且融合峰值達此才略過",
+  },
+  {
+    key: "hadOverroundMax",
+    label: "HAD overround 上限",
+    min: 1.05,
+    max: 1.15,
+    step: 0.01,
+    hint: "超過此不推主客和",
   },
 ];

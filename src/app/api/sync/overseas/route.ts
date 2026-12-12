@@ -64,10 +64,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const venues =
+      result.venueCodesSynced.length > 0
+        ? result.venueCodesSynced.join("、")
+        : venueCodes?.join("、") ?? "（自動偵測）";
+
     return NextResponse.json({
       market: "JP",
       status: result.races.length > 0 ? "success" : "partial",
       raceDate,
+      venueCodesSynced: result.venueCodesSynced,
       racesProcessed: result.races.length,
       savedToDatabase: saved,
       supabaseConfigured: saveToDb,
@@ -75,8 +81,9 @@ export async function POST(request: NextRequest) {
       durationMs: Date.now() - started,
       message:
         result.races.length > 0
-          ? `已同步海外賽 ${result.races.length} 場（寫入 ${saved}）`
-          : "未取得海外賽事，請確認當日是否有 S1 等轉播",
+          ? `已同步海外轉播 ${result.races.length} 場（${venues}，寫入 ${saved}）`
+          : result.errors[0] ??
+            "未取得海外賽事，請確認當日馬會是否有海外轉播",
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "同步失敗";
@@ -89,8 +96,8 @@ export async function GET() {
     method: "POST",
     body: {
       raceDate: "optional YYYY-MM-DD，預設香港今日",
-      venueCode: "optional，例如 S1",
-      venueCodes: "optional array",
+      venueCode: "optional 單一會場（進階）；省略則同步當日所有海外",
+      venueCodes: "optional array；省略則依馬會 activeMeetings 自動偵測",
       saveToDb: "預設 true",
     },
   });

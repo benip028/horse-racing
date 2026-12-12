@@ -13,6 +13,7 @@ import {
 } from "@/lib/analysis/late-odds-advice";
 import Link from "next/link";
 import { AdminRacingSettingsLink } from "@/components/auth/AdminRacingSettingsLink";
+import { isOverseasMarket } from "@/lib/collectors/hkjc/meeting-venue";
 import {
   liveRefreshCheckboxLabel,
   resolvePreRaceRefreshSec,
@@ -158,8 +159,8 @@ export default function TiercePanel() {
   const [completedRaceIds, setCompletedRaceIds] = useState<Set<string>>(
     new Set(),
   );
-  const [jpSyncing, setJpSyncing] = useState(false);
-  const [jpSyncNote, setJpSyncNote] = useState<string | null>(null);
+  const [overseasSyncing, setOverseasSyncing] = useState(false);
+  const [overseasSyncNote, setOverseasSyncNote] = useState<string | null>(null);
   const [raceResults, setRaceResults] = useState<RaceResultsView | null>(null);
   const [resultsLoading, setResultsLoading] = useState(false);
   const [resultsSyncing, setResultsSyncing] = useState(false);
@@ -174,7 +175,9 @@ export default function TiercePanel() {
     string | null
   >(null);
 
-  const hasJpRace = recentRaces.some((r) => r.market === "JP");
+  const hasOverseasRace = recentRaces.some((r) =>
+    isOverseasMarket(r.market),
+  );
   const selectedRace = recentRaces.find((r) => r.id === selectedRaceId);
   const isUpcoming = selectedRaceId
     ? !completedRaceIds.has(selectedRaceId)
@@ -292,29 +295,29 @@ export default function TiercePanel() {
   const liveCycleRef = useRef(runLiveUpdateCycle);
   liveCycleRef.current = runLiveUpdateCycle;
 
-  async function syncJapanFromAnalyze() {
-    setJpSyncing(true);
-    setJpSyncNote(null);
+  async function syncOverseasFromAnalyze() {
+    setOverseasSyncing(true);
+    setOverseasSyncNote(null);
     setError(null);
     try {
       const res = await fetch("/api/sync/overseas", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ venueCode: "S1", saveToDb: true }),
+        body: JSON.stringify({ saveToDb: true }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "同步失敗");
-      setJpSyncNote(data.message ?? "同步完成");
+      setOverseasSyncNote(data.message ?? "同步完成");
       if ((data.racesProcessed ?? 0) === 0) {
-        setJpSyncNote(
-          `未取得日本場次：${(data.errors ?? []).join("；") || "請稍後再試或到資料總表同步"}`,
+        setOverseasSyncNote(
+          `未取得海外場次：${(data.errors ?? []).join("；") || "請稍後再試或到資料總表同步"}`,
         );
       }
       await loadContext();
     } catch (e) {
-      setJpSyncNote(e instanceof Error ? e.message : "同步失敗");
+      setOverseasSyncNote(e instanceof Error ? e.message : "同步失敗");
     } finally {
-      setJpSyncing(false);
+      setOverseasSyncing(false);
     }
   }
 
@@ -609,7 +612,6 @@ export default function TiercePanel() {
           <div className="mt-3 rounded-lg border border-violet-300 bg-white px-4 py-3">
             <p className="text-xs text-zinc-500">目前選定分析場次</p>
             <p className="text-base font-bold text-violet-900">
-              {selectedRace.market === "JP" ? "🇯🇵 " : ""}
               {selectedRace.race_date} · {selectedRace.venue} · 第
               {selectedRace.race_no}場
               {selectedRace.distance_m ? ` · ${selectedRace.distance_m}m` : ""}
@@ -619,27 +621,26 @@ export default function TiercePanel() {
         )}
 
         <CollapsibleBlock
-          title="日本轉播（S1）— 進階"
+          title="海外轉播 — 進階"
           hint="多數賽馬日可略過"
         >
           <p className="text-sm text-indigo-950">
-            下拉清單只顯示<strong>已寫入資料庫</strong>的賽事。未見「日本 ·」場次時，請先同步（與
-            bet.hkjc 同日 S1）。
+            下拉清單只顯示<strong>已寫入資料庫</strong>的賽事。未見海外場次時，請先同步當日所有馬會海外轉播（不限單一國家）。
           </p>
           <button
             type="button"
-            onClick={() => syncJapanFromAnalyze()}
-            disabled={jpSyncing || loading}
+            onClick={() => syncOverseasFromAnalyze()}
+            disabled={overseasSyncing || loading}
             className="mt-3 min-h-[44px] rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
           >
-            {jpSyncing ? "同步日本賽事中…" : "一鍵同步今日日本（S1）"}
+            {overseasSyncing ? "同步海外賽事中…" : "一鍵同步今日海外轉播"}
           </button>
-          {jpSyncNote && (
-            <p className="mt-2 text-xs text-indigo-800">{jpSyncNote}</p>
+          {overseasSyncNote && (
+            <p className="mt-2 text-xs text-indigo-800">{overseasSyncNote}</p>
           )}
-          {hasJpRace && (
+          {hasOverseasRace && (
             <p className="mt-2 text-xs font-medium text-emerald-800">
-              已載入日本場，請在下拉選「日本 · …」
+              已載入海外場，請在下拉選場地名含國家／馬場的場次。
             </p>
           )}
         </CollapsibleBlock>
@@ -657,7 +658,6 @@ export default function TiercePanel() {
             >
               {recentRaces.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.market === "JP" ? "日本 · " : ""}
                   {r.race_date} · {r.venue} · R{r.race_no}
                   {r.distance_m ? ` · ${r.distance_m}m` : ""}
                   {completedRaceIds.has(r.id) ? " · 已完賽" : ""}
@@ -667,7 +667,7 @@ export default function TiercePanel() {
           </div>
         )}
 
-        {selectedRaceId && selectedRace?.market !== "JP" && (
+        {selectedRaceId && selectedRace && !isOverseasMarket(selectedRace.market) && (
           <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/80 p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
@@ -768,7 +768,9 @@ export default function TiercePanel() {
           </div>
         )}
 
-        {raceResults?.hasResults && selectedRace?.market !== "JP" && (
+        {raceResults?.hasResults &&
+          selectedRace &&
+          !isOverseasMarket(selectedRace.market) && (
           <div className="mt-4 rounded-xl border border-violet-300 bg-violet-50/90 p-4">
             <p className="text-sm font-semibold text-violet-950">賽後如何調參（建議流程）</p>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs text-violet-900">

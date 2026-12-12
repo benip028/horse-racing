@@ -184,6 +184,18 @@ export function suggestFbTuning(
         direction: "up",
         reason: `主客和命中率 ${(summary.hadHitRate * 100).toFixed(0)}% 偏低，可提高門檻減少長冷推介`,
       });
+      hints.push({
+        parameter: "minFormSamplesPerVenue",
+        label: "HAD 最少戰績場數",
+        direction: "up",
+        reason: "冷門聯賽樣本噪聲大，可提高最少戰績場數再推主客和",
+      });
+      hints.push({
+        parameter: "fusedHadMinEdge",
+        label: "融合 HAD 最小差距",
+        direction: "up",
+        reason: "方向不明場次增加，可提高融合概率差距門檻",
+      });
     } else if (summary.hadHitRate > 0.55 && summary.hadPicks < summary.totalReviews * 0.7) {
       hints.push({
         parameter: "hadMinFairProb",

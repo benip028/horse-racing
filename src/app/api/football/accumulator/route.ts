@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildFootballAccumulatorResult } from "@/lib/football/accumulator";
 import { fetchHkjcFootballMatchEntities } from "@/lib/football/hkjc-football";
+import { listFootballMatchResults } from "@/lib/football/repository";
+import { isSupabaseConfigured } from "@/lib/supabase/server";
 import { isGuardResponse, requireApiFeature } from "@/lib/auth/api-guard";
 
 export const runtime = "nodejs";
@@ -13,8 +15,12 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json().catch(() => ({}));
     const matches = await fetchHkjcFootballMatchEntities();
+    const matchResults = isSupabaseConfigured()
+      ? await listFootballMatchResults()
+      : [];
     const result = buildFootballAccumulatorResult({
       matches,
+      matchResults,
       fbConfig: body.fbConfig,
       accaMinFairProb:
         typeof body.accaMinFairProb === "number"

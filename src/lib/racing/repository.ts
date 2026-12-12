@@ -302,11 +302,11 @@ type AnalyzeRaceRow = {
   surface?: string | null;
 };
 
-/** 香港今日場次 + 日本（今日或未決賽），以 id 去重 */
+/** 香港今日場次 + 海外轉播（今日或未決賽），以 id 去重 */
 function mergeAnalyzeRaceList(
   hkToday: AnalyzeRaceRow[],
-  jpToday: AnalyzeRaceRow[],
-  jpUpcoming: AnalyzeRaceRow[],
+  overseasToday: AnalyzeRaceRow[],
+  overseasUpcoming: AnalyzeRaceRow[],
 ): AnalyzeRaceRow[] {
   const seen = new Set<string>();
   const out: AnalyzeRaceRow[] = [];
@@ -316,8 +316,8 @@ function mergeAnalyzeRaceList(
     out.push(r);
   };
   for (const r of hkToday) push(r);
-  for (const r of jpToday) push(r);
-  for (const r of jpUpcoming) push(r);
+  for (const r of overseasToday) push(r);
+  for (const r of overseasUpcoming) push(r);
   return out;
 }
 
@@ -336,6 +336,8 @@ export async function getDashboardStats() {
       markets: [],
       recentRaces: [],
       todayRaces: [],
+      todayOverseasRaces: [],
+      /** @deprecated 使用 todayOverseasRaces */
       todayJpRaces: [],
       analyzeRaces: [],
       completedRaces: [],
@@ -349,8 +351,8 @@ export async function getDashboardStats() {
     markets,
     recentRaces,
     todayRaces,
-    todayJpRaces,
-    upcomingJpRaces,
+    todayOverseasRaces,
+    upcomingOverseasRaces,
     completedRaces,
     lastSync,
     latestRace,
@@ -373,13 +375,13 @@ export async function getDashboardStats() {
       supabase
         .from("races")
         .select("id, market, race_date, venue, race_no, race_class, distance_m, going, status, surface")
-        .eq("market", "JP")
+        .neq("market", "HK")
         .eq("race_date", hkToday)
         .order("race_no", { ascending: true }),
       supabase
         .from("races")
         .select("id, market, race_date, venue, race_no, race_class, distance_m, going, status, surface")
-        .eq("market", "JP")
+        .neq("market", "HK")
         .gte("race_date", hkToday)
         .neq("status", "completed")
         .order("race_date", { ascending: true })
@@ -427,11 +429,12 @@ export async function getDashboardStats() {
     markets: markets.data ?? [],
     recentRaces: recentRaces.data ?? [],
     todayRaces: todayRaces.data ?? [],
-    todayJpRaces: todayJpRaces.data ?? [],
+    todayOverseasRaces: todayOverseasRaces.data ?? [],
+    todayJpRaces: todayOverseasRaces.data ?? [],
     analyzeRaces: mergeAnalyzeRaceList(
       todayRaces.data ?? [],
-      todayJpRaces.data ?? [],
-      upcomingJpRaces.data ?? [],
+      todayOverseasRaces.data ?? [],
+      upcomingOverseasRaces.data ?? [],
     ),
     completedRaces,
     lastSync: lastSync.data,

@@ -1,6 +1,9 @@
 import { fetchWinOddsMap } from "@/lib/collectors/hkjc/racecard";
 import type { HkjcVenue } from "@/lib/collectors/hkjc/parser";
-import type { MeetingVenueCode } from "@/lib/collectors/hkjc/meeting-venue";
+import {
+  isOverseasMarket,
+  type MeetingVenueCode,
+} from "@/lib/collectors/hkjc/meeting-venue";
 import { createServerClient } from "@/lib/supabase/server";
 
 export type OddsSource = "live" | "final" | "snapshot";
@@ -45,7 +48,9 @@ export function resolveMeetingVenueCode(
 ): MeetingVenueCode {
   const code = race.raw_metadata?.venueCode;
   if (code && typeof code === "string") return code;
-  if (race.market === "JP" || race.venue.includes("日本")) return "S1";
+  if (isOverseasMarket(race.market)) {
+    return "S1";
+  }
   return venueToCode(race.venue);
 }
 

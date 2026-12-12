@@ -135,10 +135,20 @@ export interface FootballPoissonModel {
   }>;
 }
 
+export interface FootballAnalysisMeta {
+  leagueTier: "major" | "mid" | "minor";
+  leagueTierLabel: string;
+  confidence: "high" | "medium" | "low" | "skip";
+  skipReason: string | null;
+  hadPickSource: "fused" | "market" | "none";
+  marketModelAgree: boolean;
+}
+
 export interface FootballAnalysisResult {
   matchId: string;
   row: FootballMatchRow;
   analyzedAt: string;
+  meta?: FootballAnalysisMeta;
   fundamentals: FootballFundamentals | null;
   had: FootballMarketBreakdown | null;
   hha: FootballMarketBreakdown | null;

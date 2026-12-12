@@ -1,6 +1,7 @@
 import type { FootballMatch } from "@gikndue/hkjc-api";
-import { analyzeFootballMatch, pickBestHadLeg } from "./analyze-match";
+import { runFullFootballAnalysis } from "./analyze-pipeline";
 import { mergeFbConfig, type FbConfig } from "./fb-config";
+import type { FootballMatchResultRow } from "@/types/football";
 import { mapFootballMatchToRow } from "./hkjc-football";
 import type { FootballMatchRow } from "@/types/football";
 import type {
@@ -27,18 +28,18 @@ export function pickHadAccumulatorLeg(
   match: FootballMatch,
   cfg: FbConfig,
   options: { accaMinFairProb: number; accaMinOdds: number },
+  matchResults: FootballMatchResultRow[] = [],
 ): FootballAccumulatorLeg | null {
-  const analysis = analyzeFootballMatch(match, cfg);
-  const had = analysis.had;
-  if (!had) return null;
+  const analysis = runFullFootballAnalysis(match, matchResults, cfg);
+  if (analysis.meta.skipReason) return null;
+  if (analysis.meta.confidence === "low" && analysis.meta.leagueTier === "minor") {
+    return null;
+  }
 
-  const pick = pickBestHadLeg(had, cfg, {
-    minOdds: options.accaMinOdds,
-    maxOdds: cfg.maxOdds,
-    minFairProb: options.accaMinFairProb,
-    minEv: cfg.hadMinEv,
-  });
+  const pick = analysis.picks.find((p) => p.market === "HAD");
   if (!pick) return null;
+  if (pick.odds < options.accaMinOdds || pick.odds > cfg.maxOdds) return null;
+  if (pick.fairProb < options.accaMinFairProb) return null;
 
   const row = analysis.row;
   return {
@@ -83,6 +84,7 @@ function rankLegsForAccumulator(legs: FootballAccumulatorLeg[]): FootballAccumul
 
 export function buildFootballAccumulatorResult(options: {
   matches: FootballMatch[];
+  matchResults?: FootballMatchResultRow[];
   fbConfig?: Partial<FbConfig> | null;
   accaMinFairProb?: number;
   accaMinOdds?: number;
@@ -102,12 +104,18 @@ export function buildFootballAccumulatorResult(options: {
     isFootballMatchBettable(mapFootballMatchToRow(m)),
   );
 
+  const matchResults = options.matchResults ?? [];
   const legs: FootballAccumulatorLeg[] = [];
   for (const match of bettable) {
-    const leg = pickHadAccumulatorLeg(match, cfg, {
-      accaMinFairProb,
-      accaMinOdds,
-    });
+    const leg = pickHadAccumulatorLeg(
+      match,
+      cfg,
+      {
+        accaMinFairProb,
+        accaMinOdds,
+      },
+      matchResults,
+    );
     if (leg) legs.push(leg);
   }
 
@@ -129,6 +137,6 @@ export function buildFootballAccumulatorResult(options: {
     topLegs,
     slips,
     disclaimer:
-      `主客和過關：每場經與單場分析相同的去水／EV 規則篩選，且單場賠率≥${accaMinOdds.toFixed(2)}（排除超低賠熱門膽）。聯乘概率假設獨立，僅供參考。`,
+      `主客和過關：與單場相同 Phase C 融合主推規則（樣本不足／盤模衝突場次自動排除），單場賠率≥${accaMinOdds.toFixed(2)}。聯乘概率假設獨立，僅供參考。`,
   };
 }
