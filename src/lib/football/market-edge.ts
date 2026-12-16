@@ -6,6 +6,7 @@ import type {
   FootballOddsSnapshotPayload,
   FootballTwoWayMovementLeg,
 } from "@/types/football";
+import { assessIntegrityRisk } from "./integrity-assessment";
 
 const LABELS: Record<"home" | "draw" | "away", string> = {
   home: "主勝",
@@ -110,6 +111,7 @@ export function buildMarketReport(
       under: number;
       line: number;
     } | null;
+    hadOutcome?: "home" | "draw" | "away";
   } | null,
 ): FootballMarketReport {
   const sorted = [...snapshots].sort(
@@ -193,6 +195,13 @@ export function buildMarketReport(
     }
   }
 
+  const integrity = assessIntegrityRisk({
+    movement,
+    actualOutcome: latestAnalysis?.hadOutcome,
+    modelHad: modelHad,
+    snapshotCount: sorted.length,
+  });
+
   return {
     matchId,
     openingAt: sorted[0]?.captured_at ?? null,
@@ -207,5 +216,6 @@ export function buildMarketReport(
     hilEdges,
     overroundLatest: latestHad?.overround ?? null,
     steamAlert,
+    integrity,
   };
 }

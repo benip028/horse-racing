@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useMemberPlan } from "@/components/auth/useMemberPlan";
 
 interface SyncResponse {
   market: string;
@@ -73,6 +74,7 @@ const BOOTSTRAP_DONE_KEY = "hkjc_bootstrap_done";
 const BOOTSTRAP_MIN_RACES = 120;
 
 export default function SyncPanel() {
+  const { isAdmin, loading: planLoading } = useMemberPlan();
   const [loading, setLoading] = useState<
     | "bootstrap"
     | "incremental"
@@ -233,6 +235,11 @@ export default function SyncPanel() {
 
   return (
     <div className="space-y-6">
+      {!planLoading && !isAdmin && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          更新賽事資料僅限管理員。請按底部「帳戶」登出，再用管理員帳號登入。
+        </p>
+      )}
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         <button
           onClick={() => handleSync("incremental")}
@@ -475,7 +482,12 @@ export default function SyncPanel() {
             <li>狀態：{result.status === "success" ? "成功" : "失敗"}</li>
             <li>賽事：{result.racesProcessed} 場</li>
             <li>參賽紀錄：{result.entriesProcessed} 筆</li>
-            <li>寫入資料庫：{result.savedToDatabase} 場</li>
+            <li>
+              寫入資料庫：{result.savedToDatabase} 場
+              <span className="text-emerald-800/80">
+                （同一場賽事會覆寫更新，不會再新增重複列；同步日誌與盤口快照會另計筆數）
+              </span>
+            </li>
             <li>耗時：{(result.durationMs / 1000 / 60).toFixed(1)} 分鐘</li>
             {result.errors.length > 0 && (
               <li className="text-amber-800">錯誤：{result.errors.length} 筆</li>

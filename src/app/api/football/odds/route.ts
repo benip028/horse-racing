@@ -24,6 +24,22 @@ export async function GET(request: NextRequest) {
 
   const snapshots = await listFootballOddsSnapshots(matchId);
   const analysis = await getFootballAnalysis(matchId);
+
+  let hadOutcome: "home" | "draw" | "away" | undefined;
+  const supabase = (await import("@/lib/supabase/server")).createServerClient();
+  if (supabase) {
+    const { data: row } = await supabase
+      .from("football_match_results")
+      .select("home_score, away_score")
+      .eq("match_id", matchId)
+      .maybeSingle();
+    if (row && row.home_score != null && row.away_score != null) {
+      const h = Number(row.home_score);
+      const a = Number(row.away_score);
+      hadOutcome = h > a ? "home" : h < a ? "away" : "draw";
+    }
+  }
+
   const report = buildMarketReport(matchId, snapshots, {
     modelHad:
       analysis?.phaseC?.fusedHad ??
@@ -36,6 +52,7 @@ export async function GET(request: NextRequest) {
           under: analysis.phaseD.hilModel.underProb,
         }
       : null,
+    hadOutcome,
   });
 
   return NextResponse.json(

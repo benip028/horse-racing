@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { FootballMarketReport } from "@/types/football";
+import type {
+  FootballIntegrityAssessment,
+  FootballMarketReport,
+} from "@/types/football";
 
 export default function FootballMarketPanel({ matchId }: { matchId: string }) {
   const [report, setReport] = useState<FootballMarketReport | null>(null);
@@ -97,6 +100,10 @@ export default function FootballMarketPanel({ matchId }: { matchId: string }) {
         <div className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-950">
           {report.steamAlert}
         </div>
+      )}
+
+      {report.integrity?.computed && (
+        <IntegrityBlock assessment={report.integrity} />
       )}
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -354,6 +361,38 @@ function HilEdgeTable({
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function IntegrityBlock({
+  assessment,
+}: {
+  assessment: FootballIntegrityAssessment;
+}) {
+  const border =
+    assessment.level === "high" || assessment.level === "elevated"
+      ? "border-rose-300 bg-rose-50/90"
+      : assessment.level === "moderate"
+        ? "border-amber-300 bg-amber-50/90"
+        : "border-zinc-200 bg-zinc-50";
+
+  return (
+    <div className={`rounded-lg border px-3 py-3 text-sm ${border}`}>
+      <p className="font-semibold text-zinc-900">
+        操盤疑雲指數：{assessment.score}/100（{assessment.levelLabel}）
+      </p>
+      <p className="mt-1 text-zinc-800">{assessment.summary}</p>
+      {assessment.signals.length > 0 && (
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-zinc-700">
+          {assessment.signals.map((s) => (
+            <li key={s.id}>{s.text}</li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-[11px] leading-relaxed text-zinc-500">
+        {assessment.disclaimer}
+      </p>
     </div>
   );
 }

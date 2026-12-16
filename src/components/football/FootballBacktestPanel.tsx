@@ -3,22 +3,18 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AdminSettingsLink } from "@/components/auth/AdminSettingsLink";
+import { useMemberPlan } from "@/components/auth/useMemberPlan";
 import {
-  applyFbTuningHints,
   type FbTuningHint,
   type FootballBacktestSummary,
 } from "@/lib/football/football-backtest";
-import {
-  loadFbConfigFromStorage,
-  saveFbConfigToStorage,
-  type FbConfig,
-} from "@/lib/football/fb-config";
 
 type Report = FootballBacktestSummary & {
   tuningHints?: FbTuningHint[];
 };
 
 export default function FootballBacktestPanel() {
+  const { isAdmin } = useMemberPlan();
   const [data, setData] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -72,11 +68,15 @@ export default function FootballBacktestPanel() {
     setTuning(true);
     setMessage(null);
     try {
-      const current = loadFbConfigFromStorage();
-      const next = applyFbTuningHints(current, data.tuningHints);
-      saveFbConfigToStorage(next);
+      const res = await fetch("/api/football/reports/backtest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "auto-tune" }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error ?? "調參失敗");
       setMessage(
-        `已依回測建議調整 ${data.tuningHints.length} 項參數，請至「參數調整」確認`,
+        `已寫入全站足球參數（${d.applied ?? 0} 項建議），請至「參數調整」確認`,
       );
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "調參失敗");
@@ -149,14 +149,14 @@ export default function FootballBacktestPanel() {
         >
           重新載入
         </button>
-        {data.tuningHints && data.tuningHints.length > 0 && (
+        {isAdmin && data.tuningHints && data.tuningHints.length > 0 && (
           <button
             type="button"
             onClick={() => void applyAutoTune()}
             disabled={tuning || data.totalReviews < 5}
             className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
-            {tuning ? "調參中…" : "套用回測調參建議"}
+            {tuning ? "調參中…" : "套用回測調參（全站）"}
           </button>
         )}
         <AdminSettingsLink

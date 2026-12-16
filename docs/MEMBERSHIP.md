@@ -10,9 +10,11 @@
 
 功能矩陣實作於 `src/lib/auth/access.ts`。
 
+**全站參數**：V3.8／足球設定存於 `app_system_settings`（migration `017`），僅管理員透過 `/api/admin/settings/runtime` 寫入；分析 API **忽略** 請求內的 `v38Config`／`fbConfig`。
+
 ## Supabase migrations
 
-依序執行至 `014_protect_profiles_plan.sql`。`014` 會阻止使用者透過 API 自行修改 `profiles.plan`（僅 service role / SQL Editor 可改）。
+依序執行至 `017_system_settings.sql`（`016` 去重賽事；`017` 全站 V3.8／足球參數表）。`014` 會阻止使用者透過 API 自行修改 `profiles.plan`（僅 service role / SQL Editor 可改）。
 
 管理員範例：`013_admin_benip028.sql`（請改為你的電郵）。
 

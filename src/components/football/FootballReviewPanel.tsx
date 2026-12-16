@@ -103,6 +103,41 @@ export default function FootballReviewPanel() {
 
       {result && (
         <div className="space-y-4">
+          {result.integrity?.computed && (
+            <div
+              className={`rounded-xl border p-4 text-sm ${
+                result.integrity.level === "high" ||
+                result.integrity.level === "elevated"
+                  ? "border-rose-300 bg-rose-50"
+                  : result.integrity.level === "moderate"
+                    ? "border-amber-300 bg-amber-50"
+                    : "border-zinc-200 bg-zinc-50"
+              }`}
+            >
+              <p className="font-bold text-zinc-900">
+                操盤疑雲指數：{result.integrity.score}/100（
+                {result.integrity.levelLabel}）
+              </p>
+              <p className="mt-1 text-zinc-800">{result.integrity.summary}</p>
+              {result.integrity.signals.length > 0 && (
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-zinc-700">
+                  {result.integrity.signals.map((s) => (
+                    <li key={s.id}>{s.text}</li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-2 text-[11px] text-zinc-500">
+                {result.integrity.disclaimer}
+              </p>
+            </div>
+          )}
+
+          {!result.integrity?.computed && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+              無開賽前盤口快照，無法估算操盤疑雲指數；請下次在「專業分析」至少按一次以記錄初盤。
+            </p>
+          )}
+
           <div className="rounded-xl border border-violet-200 bg-violet-50 p-5">
             <p className="text-lg font-bold text-violet-950">{result.summary}</p>
             <p className="mt-2 text-xs text-violet-800">

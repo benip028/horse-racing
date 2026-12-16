@@ -4,6 +4,7 @@ import { fetchHkjcFootballMatchEntities } from "@/lib/football/hkjc-football";
 import { listFootballMatchResults } from "@/lib/football/repository";
 import { isSupabaseConfigured } from "@/lib/supabase/server";
 import { isGuardResponse, requireApiFeature } from "@/lib/auth/api-guard";
+import { resolveFbConfigForRequest } from "@/lib/settings/system-settings";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -18,10 +19,11 @@ export async function POST(request: NextRequest) {
     const matchResults = isSupabaseConfigured()
       ? await listFootballMatchResults()
       : [];
+    const fbConfig = await resolveFbConfigForRequest();
     const result = buildFootballAccumulatorResult({
       matches,
       matchResults,
-      fbConfig: body.fbConfig,
+      fbConfig,
       accaMinFairProb:
         typeof body.accaMinFairProb === "number"
           ? body.accaMinFairProb

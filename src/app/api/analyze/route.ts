@@ -5,10 +5,11 @@ import {
   getLatestRaceFromDb,
 } from "@/lib/analysis/analyze-race";
 import { generateAiNarrative, saveAnalysis } from "@/lib/analysis/deepseek";
-import { mergeV38Config } from "@/lib/analysis/v38-config";
+import { resolveV38ConfigForRequest } from "@/lib/settings/system-settings";
 import { fetchRacecard } from "@/lib/collectors/hkjc/racecard";
 import type { HkjcVenue } from "@/lib/collectors/hkjc/parser";
 import { isGuardResponse, requireApiFeature } from "@/lib/auth/api-guard";
+import { toErrorMessage } from "@/lib/supabase/error-message";
 
 export const maxDuration = 120;
 export const runtime = "nodejs";
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest) {
     if (isGuardResponse(member)) return member;
 
     const body = await request.json().catch(() => ({}));
-    const v38Config = mergeV38Config(body.v38Config);
+    const v38Config = await resolveV38ConfigForRequest();
     const useAi = body.useAi !== false;
     let analysis;
     let resolvedRaceId: string | null = body.raceId ?? null;
@@ -58,7 +59,13 @@ export async function POST(request: NextRequest) {
     }
 
     if (!analysis) {
-      return NextResponse.json({ error: "分析失敗" }, { status: 500 });
+      return NextResponse.json(
+        {
+          error:
+            "分析未能產生結果（請確認已選賽事、資料庫有排位，並已執行 migration 016）",
+        },
+        { status: 500 },
+      );
     }
 
     const aiNarrative = useAi ? await generateAiNarrative(analysis) : null;
@@ -68,7 +75,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ ...analysis, aiNarrative });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "分析失敗";
+    const message = toErrorMessage(error);
+    console.error("[analyze]", message, error);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

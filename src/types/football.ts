@@ -300,6 +300,23 @@ export interface FootballHilEdgeLeg {
   edgePp: number | null;
 }
 
+export interface FootballIntegritySignal {
+  id: string;
+  weight: number;
+  text: string;
+}
+
+/** 盤面與賽果脫節指數（非假球法律認定） */
+export interface FootballIntegrityAssessment {
+  computed: boolean;
+  score: number;
+  level: "low" | "moderate" | "elevated" | "high";
+  levelLabel: string;
+  summary: string;
+  signals: FootballIntegritySignal[];
+  disclaimer: string;
+}
+
 export interface FootballMarketReport {
   matchId: string;
   openingAt: string | null;
@@ -314,6 +331,7 @@ export interface FootballMarketReport {
   hilEdges: FootballHilEdgeLeg[];
   overroundLatest: number | null;
   steamAlert: string | null;
+  integrity: FootballIntegrityAssessment;
 }
 
 export interface FootballReviewResult {
@@ -324,6 +342,7 @@ export interface FootballReviewResult {
   actualHome: number;
   actualAway: number;
   hadOutcome: "home" | "draw" | "away";
+  integrity: FootballIntegrityAssessment | null;
   hits: FootballReviewHit[];
   hitRate: number;
   crsModelHit: boolean;

@@ -27,6 +27,14 @@ function NavIcon({ name, active }: { name: string; active: boolean }) {
     );
   }
 
+  if (name === "account") {
+    return (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke={stroke} strokeWidth={1.8}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+      </svg>
+    );
+  }
+
   return (
     <svg className={className} fill="none" viewBox="0 0 24 24" stroke={stroke} strokeWidth={1.8}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
@@ -36,6 +44,7 @@ function NavIcon({ name, active }: { name: string; active: boolean }) {
 
 function navIconName(href: string) {
   if (href.startsWith("/football")) return "football";
+  if (href.startsWith("/account")) return "account";
   return "racing";
 }
 
@@ -68,16 +77,24 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </p>
             <p className="text-sm font-bold text-zinc-900">HKJC 分析工具</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            className="rounded-lg border border-zinc-200 p-2 text-zinc-600"
-            aria-label="開啟選單"
-          >
+          <div className="flex items-center gap-2">
+            <Link
+              href="/account"
+              className="rounded-lg border border-zinc-200 px-3 py-2 text-sm font-semibold text-zinc-800"
+            >
+              帳戶
+            </Link>
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="rounded-lg border border-zinc-200 p-2 text-zinc-600"
+              aria-label="開啟選單"
+            >
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" d="M4 7h16M4 12h16M4 17h16" />
             </svg>
-          </button>
+            </button>
+          </div>
         </div>
       </header>
 

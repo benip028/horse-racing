@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AdminRacingSettingsLink } from "@/components/auth/AdminRacingSettingsLink";
+import {
+  AdminRacingSettingsLink,
+  useIsAdminRacingSettingsVisible,
+} from "@/components/auth/AdminRacingSettingsLink";
 import type { BacktestSummary } from "@/types/analysis";
 import {
   autoTuneFromBacktest,
@@ -19,6 +22,7 @@ import {
 import { applyV38Config } from "@/lib/analysis/v38-tune-history";
 
 export default function BacktestPanel() {
+  const { visible: canAdjustParams } = useIsAdminRacingSettingsVisible();
   const [data, setData] = useState<BacktestSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -139,10 +143,11 @@ export default function BacktestPanel() {
 
   return (
     <div className="space-y-6">
+      {canAdjustParams ? (
       <section className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 sm:p-5">
-        <h2 className="text-base font-semibold text-emerald-900">一鍵自動調參</h2>
+        <h2 className="text-base font-semibold text-emerald-900">一鍵自動調參（管理員）</h2>
         <p className="mt-1 text-sm text-emerald-800">
-          根據下方回測與概率校准結果，自動微調 V3.8 參數（儲存至瀏覽器，可至「參數」頁查看或還原）。
+          依下方回測結果微調 V3.8，寫入 Supabase 全站設定；可在「參數」頁查看歷史或還原。
         </p>
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           <button
@@ -217,6 +222,11 @@ export default function BacktestPanel() {
           </div>
         )}
       </section>
+      ) : (
+        <p className="rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600">
+          V3.8 參數調整僅限管理員；你可查看下方統計，實際調參請由管理員在「參數調整」或表現報告處理。
+        </p>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard label="覆盤場次" value={String(data.totalReviews)} />

@@ -1,6 +1,7 @@
 import type { FootballMatch } from "@gikndue/hkjc-api";
 import type {
   FootballAnalysisResult,
+  FootballIntegrityAssessment,
   FootballReviewHit,
   FootballReviewResult,
 } from "@/types/football";
@@ -24,6 +25,7 @@ const OUTCOME_ZH: Record<string, string> = {
 export function reviewFootballMatch(
   match: FootballMatch,
   analysis: FootballAnalysisResult | null,
+  integrity: FootballIntegrityAssessment | null = null,
 ): FootballReviewResult | null {
   const r = match.runningResult;
   if (!r || r.homeScore == null || r.awayScore == null) return null;
@@ -106,6 +108,7 @@ export function reviewFootballMatch(
     actualHome: home,
     actualAway: away,
     hadOutcome: outcome,
+    integrity,
     hits,
     hitRate,
     crsModelHit,

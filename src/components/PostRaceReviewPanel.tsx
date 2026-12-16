@@ -380,14 +380,16 @@ export default function PostRaceReviewPanel() {
 
           <Section title="V3.8 調整建議">
             <div className="mb-4 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={handleApplyReviewParams}
-                disabled={applyingParams || result.adjustments.length === 0}
-                className="min-h-[44px] rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-violet-700 disabled:opacity-60"
-              >
-                {applyingParams ? "套用中…" : "一鍵套用覆盤建議參數"}
-              </button>
+              {adminSettingsVisible && (
+                <button
+                  type="button"
+                  onClick={handleApplyReviewParams}
+                  disabled={applyingParams || result.adjustments.length === 0}
+                  className="min-h-[44px] rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-violet-700 disabled:opacity-60"
+                >
+                  {applyingParams ? "套用中…" : "一鍵套用覆盤建議參數（全站）"}
+                </button>
+              )}
               <AdminRacingSettingsLink className="text-sm font-medium text-violet-800 underline">
                 進階微調
               </AdminRacingSettingsLink>
@@ -505,7 +507,7 @@ export default function PostRaceReviewPanel() {
                 </li>
               ) : (
                 <li>
-                  <strong>參數調整</strong>僅限管理員；一般會員可用本頁「一鍵套用覆盤建議」。
+                  <strong>參數調整</strong>僅限管理員；一般會員可閱讀覆盤建議，由管理員統一套用。
                 </li>
               )}
               <li>

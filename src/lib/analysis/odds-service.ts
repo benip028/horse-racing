@@ -19,6 +19,8 @@ export interface RefreshOddsResult {
   source: string;
   snapshots: OddsSnapshotItem[];
   count: number;
+  /** 90 秒內賠率與上一筆完全相同，未再 insert */
+  skippedDuplicate?: boolean;
 }
 
 export interface ResolvedOdds {
@@ -89,6 +91,11 @@ export async function fetchLiveOddsForRace(
   });
 }
 
+function oddsFingerprint(odds: Map<number, number>): string {
+  const pairs = [...odds.entries()].sort((a, b) => a[0] - b[0]);
+  return pairs.map(([no, o]) => `${no}:${o}`).join("|");
+}
+
 export async function saveOddsSnapshot(
   raceId: string,
   odds: Map<number, number>,
@@ -96,6 +103,45 @@ export async function saveOddsSnapshot(
 ): Promise<RefreshOddsResult | null> {
   const supabase = createServerClient();
   if (!supabase || odds.size === 0) return null;
+
+  const fingerprint = oddsFingerprint(odds);
+  const { data: latestMeta } = await supabase
+    .from("odds_snapshots")
+    .select("captured_at")
+    .eq("race_id", raceId)
+    .order("captured_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (latestMeta?.captured_at) {
+    const ageMs =
+      Date.now() - new Date(latestMeta.captured_at).getTime();
+    const { data: latestRows } = await supabase
+      .from("odds_snapshots")
+      .select("horse_no, win_odds")
+      .eq("race_id", raceId)
+      .eq("captured_at", latestMeta.captured_at);
+
+    const latestMap = new Map<number, number>();
+    for (const row of latestRows ?? []) {
+      if (row.win_odds != null) {
+        latestMap.set(row.horse_no, Number(row.win_odds));
+      }
+    }
+    if (
+      ageMs < 90_000 &&
+      oddsFingerprint(latestMap) === fingerprint
+    ) {
+      return {
+        raceId,
+        capturedAt: latestMeta.captured_at,
+        source,
+        snapshots: snapshotFromMap(odds),
+        count: odds.size,
+        skippedDuplicate: true,
+      };
+    }
+  }
 
   const capturedAt = new Date().toISOString();
   const snapshots = snapshotFromMap(odds);

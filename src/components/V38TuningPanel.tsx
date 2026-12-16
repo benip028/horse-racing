@@ -552,13 +552,24 @@ export function useV38Config() {
   const [config, setConfig] = useState<V38Config>(DEFAULT_V38_CONFIG);
 
   useEffect(() => {
-    const merged = loadV38ConfigFromStorage();
-    setConfig(merged);
-    saveV38ConfigToStorage(merged);
+    let cancelled = false;
+    (async () => {
+      const { fetchRuntimeSettings } = await import(
+        "@/lib/settings/runtime-config-client"
+      );
+      const { setRuntimeV38Cache } = await import("@/lib/analysis/v38-config");
+      const data = await fetchRuntimeSettings();
+      if (cancelled) return;
+      const merged = data?.v38 ?? DEFAULT_V38_CONFIG;
+      setRuntimeV38Cache(merged);
+      setConfig(merged);
+    })();
     const onExternal = () => setConfig(loadV38ConfigFromStorage());
     window.addEventListener("hkjc-v38-config-updated", onExternal);
-    return () =>
+    return () => {
+      cancelled = true;
       window.removeEventListener("hkjc-v38-config-updated", onExternal);
+    };
   }, []);
 
   return [config, setConfig] as const;

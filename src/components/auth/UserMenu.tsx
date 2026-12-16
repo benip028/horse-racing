@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { PLAN_LABEL, type MemberPlan } from "@/lib/auth/membership";
 import { isAuthRequired } from "@/lib/auth/config";
@@ -16,7 +17,20 @@ type MeResponse = {
 };
 
 export default function UserMenu() {
+  const router = useRouter();
   const [me, setMe] = useState<MeResponse | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+
+  async function signOut() {
+    setSigningOut(true);
+    try {
+      await fetch("/api/auth/signout", { method: "POST" });
+      router.replace("/login");
+      router.refresh();
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   const load = useCallback(async () => {
     if (!isSupabaseConfigured()) {
@@ -100,10 +114,18 @@ export default function UserMenu() {
             {label}
           </span>
           <span className="block text-[11px] text-zinc-500">
-            {PLAN_LABEL[plan]}
+            {PLAN_LABEL[plan]} · 帳戶
           </span>
         </span>
       </Link>
+      <button
+        type="button"
+        onClick={() => void signOut()}
+        disabled={signingOut}
+        className="mt-2 w-full rounded-xl border border-zinc-300 px-3 py-2.5 text-sm font-semibold text-zinc-800 disabled:opacity-60"
+      >
+        {signingOut ? "登出中…" : "登出"}
+      </button>
     </div>
   );
 }

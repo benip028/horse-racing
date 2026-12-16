@@ -3,6 +3,7 @@ import {
   saveV38ConfigToStorage,
   type V38Config,
 } from "./v38-config";
+import { saveRuntimeV38Config } from "@/lib/settings/runtime-config-client";
 
 export const V38_TUNE_HISTORY_KEY = "hkjc_v38_tune_history";
 export const V38_TUNE_HISTORY_MAX = 30;
@@ -115,6 +116,11 @@ export function applyV38Config(
 ): void {
   const prev = options?.previousConfig ?? loadV38ConfigFromStorage();
   saveV38ConfigToStorage(next);
+  if (typeof window !== "undefined") {
+    void saveRuntimeV38Config(next).catch((err) => {
+      console.error("[V3.8] 全站參數儲存失敗", err);
+    });
+  }
 
   if (options?.recordHistory === false) return;
   if (configsEqual(prev, next)) return;
@@ -137,6 +143,7 @@ export function rollbackToTuneHistoryEntry(
 
   const current = loadV38ConfigFromStorage();
   if (configsEqual(current, entry.config)) return entry.config;
+  void saveRuntimeV38Config(entry.config).catch(() => {});
 
   saveV38ConfigToStorage(entry.config);
   appendTuneHistory({

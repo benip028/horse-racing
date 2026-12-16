@@ -1,5 +1,11 @@
 import type { CanonicalRace } from "@/types/racing";
 import { createServerClient } from "@/lib/supabase/server";
+import {
+  buildRaceExternalId,
+  canonicalizeRace,
+  resolveRaceVenueCode,
+} from "@/lib/racing/race-key";
+import { throwIfSupabaseError } from "@/lib/supabase/error-message";
 
 async function upsertJockey(market: string, name: string): Promise<string | null> {
   const supabase = createServerClient();
@@ -11,8 +17,8 @@ async function upsertJockey(market: string, name: string): Promise<string | null
     .select("id")
     .single();
 
-  if (error) throw error;
-  return data.id;
+  throwIfSupabaseError(error);
+  return data!.id;
 }
 
 async function upsertTrainer(market: string, name: string): Promise<string | null> {
@@ -25,8 +31,8 @@ async function upsertTrainer(market: string, name: string): Promise<string | nul
     .select("id")
     .single();
 
-  if (error) throw error;
-  return data.id;
+  throwIfSupabaseError(error);
+  return data!.id;
 }
 
 async function upsertHorse(
@@ -48,8 +54,17 @@ async function upsertHorse(
     .select("id")
     .single();
 
-  if (error) throw error;
-  return data.id;
+  throwIfSupabaseError(error);
+  return data!.id;
+}
+
+function isMissingVenueCodeColumn(
+  error: { message?: string; code?: string } | null,
+): boolean {
+  if (!error) return false;
+  if (error.code === "PGRST204") return true;
+  const msg = error.message ?? "";
+  return msg.includes("venue_code");
 }
 
 export async function saveRaceToDatabase(race: CanonicalRace): Promise<void> {
@@ -58,53 +73,116 @@ export async function saveRaceToDatabase(race: CanonicalRace): Promise<void> {
     throw new Error("Supabase is not configured");
   }
 
-  const { data: raceRow, error: raceError } = await supabase
+  const normalized = canonicalizeRace(race);
+  const venueCode = resolveRaceVenueCode(normalized);
+  const canonicalExternalId = buildRaceExternalId(
+    normalized.market,
+    normalized.raceDate,
+    venueCode,
+    normalized.raceNo,
+  );
+
+  let useVenueCodeColumn = true;
+
+  const existingLookup = await supabase
     .from("races")
-    .upsert(
-      {
-        market: race.market,
-        external_id: race.externalId,
-        race_date: race.raceDate,
-        venue: race.venue,
-        race_no: race.raceNo,
-        race_name: race.raceName,
-        race_class: race.raceClass,
-        distance_m: race.distanceM,
-        surface: race.surface,
-        going: race.going,
-        course: race.course,
-        race_type: race.raceType,
-        breed: race.breed,
-        purse: race.purse,
-        sectional_times: race.sectionalTimes,
-        winning_time: race.winningTime,
-        raw_metadata: race.rawMetadata,
-        status: race.entries.some((e) => e.placing != null && e.placing > 0)
+    .select("id, external_id")
+    .eq("market", normalized.market)
+    .eq("race_date", normalized.raceDate.slice(0, 10))
+    .eq("race_no", normalized.raceNo)
+    .eq("venue_code", venueCode)
+    .maybeSingle();
+
+  if (isMissingVenueCodeColumn(existingLookup.error)) {
+    useVenueCodeColumn = false;
+  } else {
+    throwIfSupabaseError(existingLookup.error, "查詢賽事");
+  }
+
+  const existingByKey = useVenueCodeColumn ? existingLookup.data : null;
+
+  if (
+    existingByKey &&
+    existingByKey.external_id !== canonicalExternalId
+  ) {
+    const { error: extFixError } = await supabase
+      .from("races")
+      .update({ external_id: canonicalExternalId })
+      .eq("id", existingByKey.id);
+    if (extFixError && extFixError.code !== "23505") {
+      throwIfSupabaseError(extFixError, "對齊賽事 external_id");
+    }
+  }
+
+  const racePayload: Record<string, unknown> = {
+        market: normalized.market,
+        external_id: canonicalExternalId,
+        race_date: normalized.raceDate,
+        venue: normalized.venue,
+        race_no: normalized.raceNo,
+        race_name: normalized.raceName,
+        race_class: normalized.raceClass,
+        distance_m: normalized.distanceM,
+        surface: normalized.surface,
+        going: normalized.going,
+        course: normalized.course,
+        race_type: normalized.raceType,
+        breed: normalized.breed,
+        purse: normalized.purse,
+        sectional_times: normalized.sectionalTimes,
+        winning_time: normalized.winningTime,
+        raw_metadata: normalized.rawMetadata,
+        status: normalized.entries.some((e) => e.placing != null && e.placing > 0)
           ? "completed"
           : "upcoming",
-      },
-      { onConflict: "market,external_id" },
-    )
+  };
+
+  if (useVenueCodeColumn) {
+    racePayload.venue_code = venueCode;
+  }
+
+  let upsertResult = await supabase
+    .from("races")
+    .upsert(racePayload, { onConflict: "market,external_id" })
     .select("id")
     .single();
 
-  if (raceError) throw raceError;
+  let raceRow = upsertResult.data;
+  let raceError = upsertResult.error;
+
+  if (raceError && isMissingVenueCodeColumn(raceError)) {
+    useVenueCodeColumn = false;
+    delete racePayload.venue_code;
+    const retry = await supabase
+      .from("races")
+      .upsert(racePayload, { onConflict: "market,external_id" })
+      .select("id")
+      .single();
+    raceRow = retry.data;
+    raceError = retry.error;
+  }
+
+  throwIfSupabaseError(raceError, "寫入賽事");
+
+  if (!raceRow) {
+    throw new Error("寫入賽事後未取得 id");
+  }
 
   const raceId = raceRow.id;
-  const isUpcoming = !race.entries.some(
+  const isUpcoming = !normalized.entries.some(
     (e) => e.placing != null && e.placing > 0,
   );
 
-  for (const entry of race.entries) {
+  for (const entry of normalized.entries) {
     const horseId = await upsertHorse(
-      race.market,
+      normalized.market,
       entry.horse.externalId,
       entry.horse.name,
       entry.horse.sire,
       entry.horse.dam,
     );
-    const jockeyId = await upsertJockey(race.market, entry.jockey);
-    const trainerId = await upsertTrainer(race.market, entry.trainer);
+    const jockeyId = await upsertJockey(normalized.market, entry.jockey);
+    const trainerId = await upsertTrainer(normalized.market, entry.trainer);
 
     const { error: entryError } = await supabase.from("race_entries").upsert(
       {
@@ -127,11 +205,11 @@ export async function saveRaceToDatabase(race: CanonicalRace): Promise<void> {
       { onConflict: "race_id,horse_no" },
     );
 
-    if (entryError) throw entryError;
+    throwIfSupabaseError(entryError, "寫入參賽馬");
   }
 
-  if (isUpcoming && race.entries.length > 0) {
-    const keepNos = new Set(race.entries.map((e) => e.horseNo));
+  if (isUpcoming && normalized.entries.length > 0) {
+    const keepNos = new Set(normalized.entries.map((e) => e.horseNo));
     const { data: existing } = await supabase
       .from("race_entries")
       .select("id, horse_no")
@@ -146,11 +224,11 @@ export async function saveRaceToDatabase(race: CanonicalRace): Promise<void> {
         .from("race_entries")
         .delete()
         .in("id", staleIds);
-      if (pruneError) throw pruneError;
+      throwIfSupabaseError(pruneError, "清理舊排位");
     }
   }
 
-  for (const dividend of race.dividends) {
+  for (const dividend of normalized.dividends) {
     const { error: divError } = await supabase.from("dividends").upsert(
       {
         race_id: raceId,
@@ -161,7 +239,7 @@ export async function saveRaceToDatabase(race: CanonicalRace): Promise<void> {
       { onConflict: "race_id,pool,winning_combination" },
     );
 
-    if (divError) throw divError;
+    throwIfSupabaseError(divError, "寫入派彩");
   }
 }
 

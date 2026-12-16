@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { analyzeFootballMatch } from "@/lib/football/analyze-match";
 import { fetchHkjcFootballMatch } from "@/lib/football/hkjc-football";
+import { assessIntegrityRisk } from "@/lib/football/integrity-assessment";
+import { buildMarketReport } from "@/lib/football/market-edge";
 import {
   getFootballAnalysis,
+  listFootballOddsSnapshots,
   saveFootballReview,
 } from "@/lib/football/repository";
 import { reviewFootballMatch } from "@/lib/football/review-football";
@@ -33,7 +36,35 @@ export async function POST(request: NextRequest) {
       analysis = analyzeFootballMatch(match, null);
     }
 
-    const review = reviewFootballMatch(match, analysis);
+    const snapshots = isSupabaseConfigured()
+      ? await listFootballOddsSnapshots(matchId)
+      : [];
+    const report = buildMarketReport(matchId, snapshots, {
+      modelHad:
+        analysis?.phaseC?.fusedHad ??
+        analysis?.poisson?.modelHad ??
+        null,
+      modelHil: null,
+      hadOutcome: undefined,
+    });
+    const home = Number(match.runningResult?.homeScore ?? 0);
+    const away = Number(match.runningResult?.awayScore ?? 0);
+    const outcome =
+      home > away ? "home" : home < away ? "away" : ("draw" as const);
+    const integrity =
+      report.snapshotCount > 0
+        ? assessIntegrityRisk({
+            movement: report.movement,
+            actualOutcome: outcome,
+            modelHad:
+              analysis?.phaseC?.fusedHad ??
+              analysis?.poisson?.modelHad ??
+              null,
+            snapshotCount: report.snapshotCount,
+          })
+        : null;
+
+    const review = reviewFootballMatch(match, analysis, integrity);
     if (!review) {
       return NextResponse.json(
         { error: "賽事尚未完場或缺少比分" },

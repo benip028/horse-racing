@@ -7,6 +7,11 @@ import {
 } from "@/lib/football/football-backtest";
 import { mergeFbConfig } from "@/lib/football/fb-config";
 import {
+  getRuntimeFbConfig,
+  isAdminMember,
+  saveRuntimeFbConfig,
+} from "@/lib/settings/system-settings";
+import {
   countFootballAnalyses,
   listFootballAnalysisPayloads,
   listFootballReviewPayloads,
@@ -70,6 +75,12 @@ export async function POST(request: NextRequest) {
     }
 
     if (body.action === "auto-tune") {
+      if (!isAdminMember(member)) {
+        return NextResponse.json(
+          { error: "僅管理員可套用足球參數自動調整" },
+          { status: 403 },
+        );
+      }
       const reviewRows = await listFootballReviewPayloads(200);
       const reviews = reviewRows.map((r) => r.review);
       const { payloads } = await listFootballAnalysisPayloads(200);
@@ -81,9 +92,12 @@ export async function POST(request: NextRequest) {
         [],
         true,
       );
-      const current = mergeFbConfig(body.fbConfig);
+      const current = await getRuntimeFbConfig();
       const hints = suggestFbTuning(summary, current);
       const next = applyFbTuningHints(current, hints);
+      if (hints.length > 0) {
+        await saveRuntimeFbConfig(next);
+      }
       return NextResponse.json({ hints, config: next, applied: hints.length });
     }
 

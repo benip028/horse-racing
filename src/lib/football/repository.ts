@@ -139,6 +139,13 @@ export async function countFootballAnalyses(): Promise<number> {
   return count ?? 0;
 }
 
+function snapshotOddsFingerprint(
+  payload: FootballOddsSnapshotPayload,
+): string {
+  const { capturedAt: _capturedAt, ...rest } = payload;
+  return JSON.stringify(rest);
+}
+
 export async function saveFootballOddsSnapshot(
   result: FootballAnalysisResult,
 ): Promise<boolean> {
@@ -147,6 +154,26 @@ export async function saveFootballOddsSnapshot(
 
   const supabase = createServerClient();
   if (!supabase) return false;
+
+  const fingerprint = snapshotOddsFingerprint(payload);
+
+  const { data: latest } = await supabase
+    .from("football_odds_snapshots")
+    .select("id, payload, captured_at")
+    .eq("match_id", result.matchId)
+    .order("captured_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (latest?.payload && latest.captured_at) {
+    const ageMs = Date.now() - new Date(latest.captured_at).getTime();
+    const lastFp = snapshotOddsFingerprint(
+      latest.payload as FootballOddsSnapshotPayload,
+    );
+    if (ageMs < 120_000 && lastFp === fingerprint) {
+      return false;
+    }
+  }
 
   const { count } = await supabase
     .from("football_odds_snapshots")

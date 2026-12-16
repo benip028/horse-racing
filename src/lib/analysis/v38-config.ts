@@ -106,9 +106,9 @@ export interface V38Config {
 }
 
 export const DEFAULT_V38_CONFIG: V38Config = {
-  formWeight: 0.5,
-  longshotMin: 0.05,
-  longshotMinLong: 0.1,
+  formWeight: 0.47,
+  longshotMin: 0.08,
+  longshotMinLong: 0.12,
   outerHotPenalty: 0.5,
   stableMain: 1.12,
   stableShield: 0.92,
@@ -117,8 +117,8 @@ export const DEFAULT_V38_CONFIG: V38Config = {
   drawBiasInner: 1.15,
   drawBiasOuter: 1.15,
   drawBiasMid: 1.1,
-  minOuterSprint: 0.12,
-  minOuterMile: 0.08,
+  minOuterSprint: 0.14,
+  minOuterMile: 0.1,
   minOuterLong: 0.12,
   gradeA: 0.4,
   gradeB: 0.2,
@@ -139,7 +139,7 @@ export const DEFAULT_V38_CONFIG: V38Config = {
   upsetClass5: 1.2,
   upsetWetDirtNewJockey: 1.25,
   upsetAwtExtra: 1.1,
-  tierceUpsetWeight: 0.45,
+  tierceUpsetWeight: 0.52,
   lateOddsFormWeight: 0.42,
   lateSteamClusterMinHorses: 3,
   lateSteamClusterDropPct: 0.08,
@@ -168,20 +168,23 @@ export function mergeV38Config(partial?: Partial<V38Config> | null): V38Config {
   return { ...DEFAULT_V38_CONFIG, ...partial };
 }
 
-export function loadV38ConfigFromStorage(): V38Config {
-  if (typeof window === "undefined") return { ...DEFAULT_V38_CONFIG };
-  try {
-    const raw = localStorage.getItem(V38_CONFIG_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_V38_CONFIG };
-    return mergeV38Config(JSON.parse(raw));
-  } catch {
-    return { ...DEFAULT_V38_CONFIG };
-  }
+let runtimeV38Cache: V38Config = { ...DEFAULT_V38_CONFIG };
+
+export function setRuntimeV38Cache(config: V38Config): void {
+  runtimeV38Cache = mergeV38Config(config);
 }
 
+/** 瀏覽器端：全站參數快取（來源為 /api/settings/runtime，非會員 local 覆寫） */
+export function loadV38ConfigFromStorage(): V38Config {
+  return { ...runtimeV38Cache };
+}
+
+/** @deprecated 請用 saveRuntimeV38Config（admin API）；保留供舊碼同步快取 */
 export function saveV38ConfigToStorage(config: V38Config): void {
-  if (typeof window === "undefined") return;
-  localStorage.setItem(V38_CONFIG_STORAGE_KEY, JSON.stringify(config));
+  setRuntimeV38Cache(config);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("hkjc-v38-config-updated"));
+  }
 }
 
 export const V38_PARAM_META: Array<{

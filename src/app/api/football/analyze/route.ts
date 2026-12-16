@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runFullFootballAnalysis } from "@/lib/football/analyze-pipeline";
-import { mergeFbConfig } from "@/lib/football/fb-config";
+import { resolveFbConfigForRequest } from "@/lib/settings/system-settings";
 import {
   fetchHkjcFootballMatch,
   fetchHkjcFootballMatches,
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "找不到賽事或馬會無資料" }, { status: 404 });
     }
 
-    const fbConfig = mergeFbConfig(body.fbConfig);
+    const fbConfig = await resolveFbConfigForRequest();
 
     let matchResults: Awaited<ReturnType<typeof listFootballMatchResults>> = [];
     if (isSupabaseConfigured()) {

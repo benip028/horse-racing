@@ -12,7 +12,10 @@ import {
   type LateOddsAdvice,
 } from "@/lib/analysis/late-odds-advice";
 import Link from "next/link";
-import { AdminRacingSettingsLink } from "@/components/auth/AdminRacingSettingsLink";
+import {
+  AdminRacingSettingsLink,
+  useIsAdminRacingSettingsVisible,
+} from "@/components/auth/AdminRacingSettingsLink";
 import { isOverseasMarket } from "@/lib/collectors/hkjc/meeting-venue";
 import {
   liveRefreshCheckboxLabel,
@@ -174,6 +177,7 @@ export default function TiercePanel() {
   const [applyReviewParamsNote, setApplyReviewParamsNote] = useState<
     string | null
   >(null);
+  const { visible: canAdjustParams } = useIsAdminRacingSettingsVisible();
 
   const hasOverseasRace = recentRaces.some((r) =>
     isOverseasMarket(r.market),
@@ -781,7 +785,7 @@ export default function TiercePanel() {
                 <strong>賽後</strong>：已更新賽果 → 按下方「覆盤本場」產生建議。
               </li>
               <li>
-                <strong>套用</strong>：到「參數調整」按覆盤建議的快捷鈕（勿逐項拉 50+ 滑桿）。
+                <strong>套用</strong>：管理員可到「參數調整」或下方一鍵套用覆盤建議（全站生效）。
               </li>
             </ol>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -793,14 +797,16 @@ export default function TiercePanel() {
               >
                 {reviewLoading ? "覆盤中…" : "② 覆盤本場"}
               </button>
-              {reviewAdjustments && reviewAdjustments.length > 0 && (
+              {canAdjustParams &&
+                reviewAdjustments &&
+                reviewAdjustments.length > 0 && (
                 <button
                   type="button"
                   onClick={handleApplyReviewParamsOneClick}
                   disabled={applyingReviewParams || reviewLoading}
                   className="min-h-[44px] rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
                 >
-                  {applyingReviewParams ? "套用中…" : "③ 一鍵套用參數"}
+                  {applyingReviewParams ? "套用中…" : "③ 一鍵套用參數（管理員）"}
                 </button>
               )}
               <AdminRacingSettingsLink className="inline-flex min-h-[44px] items-center rounded-lg border border-violet-400 bg-white px-4 py-2 text-sm font-semibold text-violet-900">

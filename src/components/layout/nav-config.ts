@@ -11,4 +11,10 @@ export const NAV_ITEMS = [
     shortLabel: "足球",
     description: "馬會足球 · 分析與覆盤",
   },
+  {
+    href: "/account",
+    label: "帳戶",
+    shortLabel: "帳戶",
+    description: "會員資料與登出",
+  },
 ] as const;

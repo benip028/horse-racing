@@ -23,7 +23,7 @@ export default function RacingSettingsPage() {
       <div className="mb-6">
         <h1 className="text-xl font-bold text-zinc-900 sm:text-2xl">V3.8 參數調整</h1>
         <p className="mt-1 text-sm text-zinc-500">
-          拖動滑桿調整概率、加成與分級門檻。設定自動儲存，分析時即時套用。
+          僅管理員可調整；變更會寫入 Supabase 全站設定，所有會員分析皆用同一套參數。
         </p>
       </div>
 

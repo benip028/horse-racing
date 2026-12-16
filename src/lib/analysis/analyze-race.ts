@@ -57,6 +57,9 @@ import { resolveMeetingVenueCode } from "./odds-service";
 import { mergeV38Config } from "./v38-config";
 import { createServerClient } from "@/lib/supabase/server";
 import { refreshUpcomingRaceFromRacecard } from "@/lib/racing/refresh-upcoming-race";
+import { raceEntriesNeedRepair } from "@/lib/racing/entry-quality";
+import { fetchRacecard } from "@/lib/collectors/hkjc/racecard";
+import { venueNameToCode } from "@/lib/collectors/hkjc/graphql";
 
 function applyOddsToHorses(
   horses: HorseScoreInput[],
@@ -556,15 +559,19 @@ export async function analyzeFromDatabaseRace(
   const { mergeV38Config } = await import("./v38-config");
   const v38Config = mergeV38Config(v38ConfigPartial);
   const supabase = createServerClient();
-  if (!supabase) return null;
+  if (!supabase) {
+    throw new Error("Supabase 未設定，無法分析");
+  }
 
-  const { data: race } = await supabase
+  const { data: race, error: raceLoadError } = await supabase
     .from("races")
     .select("*")
     .eq("id", raceId)
     .single();
 
-  if (!race) return null;
+  if (raceLoadError || !race) {
+    throw new Error(raceLoadError?.message ?? "找不到所選賽事");
+  }
 
   const isOverseas = isOverseasMarket(race.market);
   const effectiveV38 = isOverseas
@@ -572,7 +579,14 @@ export async function analyzeFromDatabaseRace(
     : v38ConfigPartial;
 
   if (!isOverseas) {
-    await refreshUpcomingRaceFromRacecard(raceId);
+    try {
+      await refreshUpcomingRaceFromRacecard(raceId);
+    } catch (refreshErr) {
+      const { toErrorMessage } = await import("@/lib/supabase/error-message");
+      console.warn(
+        `[analyze] 刷新排位失敗（將用資料庫現有排位繼續）: ${toErrorMessage(refreshErr)}`,
+      );
+    }
     const { data: refreshed } = await supabase
       .from("races")
       .select("distance_m, going, race_class, course, surface, status")
@@ -596,13 +610,46 @@ export async function analyzeFromDatabaseRace(
     )
     .eq("race_id", raceId);
 
-  if (!entries?.length) return null;
+  if (!entries?.length) {
+    throw new Error(
+      "此場賽事沒有參賽馬資料，請先到首頁「刷新本賽馬日排位」或重新同步",
+    );
+  }
 
-  const resolved = await resolveOddsForAnalysis(raceId, race, entries, {
+  let entryRows = entries;
+  if (!isOverseas && raceEntriesNeedRepair(entryRows)) {
+    try {
+      await refreshUpcomingRaceFromRacecard(raceId);
+      const { data: repaired } = await supabase
+        .from("race_entries")
+        .select(
+          `horse_no, draw, win_odds, win_odds_snapshot, odds_captured_at, finish_placing, actual_weight, rating, running_position,
+           horses(name, external_id), jockeys(name), trainers(name)`,
+        )
+        .eq("race_id", raceId);
+      if (repaired?.length) entryRows = repaired;
+    } catch {
+      /* 分析時再試 GraphQL 排位覆寫輸入 */
+    }
+  }
+
+  const resolved = await resolveOddsForAnalysis(raceId, race, entryRows, {
     refreshLive: options.refreshOdds !== false,
   });
 
-  const horses: HorseScoreInput[] = entries.map((e) => {
+  const cardOverlay =
+    !isOverseas && raceEntriesNeedRepair(entryRows)
+      ? await fetchRacecard({
+          raceDate: race.race_date.replace(/-/g, "/"),
+          venue: venueNameToCode(race.venue),
+          raceNo: race.race_no,
+        })
+      : null;
+  const cardByNo = new Map(
+    (cardOverlay?.entries ?? []).map((c) => [c.horseNo, c]),
+  );
+
+  const horses: HorseScoreInput[] = entryRows.map((e) => {
     const horse = firstRelation(
       e.horses as
         | { name: string; external_id: string }
@@ -620,13 +667,14 @@ export async function analyzeFromDatabaseRace(
       e.win_odds_snapshot ??
       e.win_odds ??
       null;
+    const overlay = cardByNo.get(e.horse_no);
     return {
       horseNo: e.horse_no,
-      horseName: horse?.name ?? "",
-      brandNo: horse?.external_id ?? "",
-      draw: e.draw ?? 0,
-      jockey: jockey?.name ?? "",
-      trainer: trainer?.name ?? "",
+      horseName: overlay?.horseName || horse?.name || "",
+      brandNo: overlay?.brandNo || horse?.external_id || "",
+      draw: overlay?.draw || e.draw || 0,
+      jockey: overlay?.jockey || jockey?.name || "",
+      trainer: overlay?.trainer || trainer?.name || "",
       winOdds: winOdds != null ? Number(winOdds) : null,
       actualWeight: e.actual_weight ?? 0,
       rating: (e as { rating?: number | null }).rating ?? null,
